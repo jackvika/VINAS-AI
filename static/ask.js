@@ -1935,6 +1935,9 @@ const Ask = (() => {
         const sup = el('sup');
         const link = el('a', `[${n}]`);
         link.href = `#source-${n}`;
+        // Text selected on the page and copied leaves the number out.
+        sup.style.userSelect = 'none';
+        sup.style.webkitUserSelect = 'none';
         sup.append(link);
         return sup;
     };
@@ -2283,10 +2286,10 @@ const Ask = (() => {
                 // The source stands once, where the paragraph or list ends.
                 const after = part.chosen[part.chosen.indexOf(s) + 1];
                 const ends = !after || after.page.url !== s.page.url || after.section !== s.section || Boolean(after.item) !== Boolean(s.item) || (!s.item && after.block !== s.block);
-                if (ends) {
-                    spot.append(' ', cite(n));
-                    lines[lines.length - 1] += ` [${n}]`;
-                } else if (!s.item) spot.append(' ');
+                // The number is shown on the page only: what is copied, saved or printed is the answer without "[1]", with
+                // the sources listed after it.
+                if (ends) spot.append(' ', cite(n));
+                else if (!s.item) spot.append(' ');
             }
             if (part.tail) {
                 const made = el('p', part.tail);

@@ -282,6 +282,7 @@
         checks['no labels of the workings'] = !/Prepared by VINAS/.test(by('understood').textContent + by('answer').textContent);
         const copy = by('answer-text').value;
         checks['nothing of the workings in the copy'] = !/Prepared by VINAS|Understood as|Study notes with sources/.test(copy);
+        checks['no source numbers in the copy, but the sources after it'] = !/\[\d+\]/.test(copy) && /## Sources\n\n1\. /.test(copy) && Boolean(by('answer-body').querySelector('sup a'));
         chips()[2].click();
         await pressed('Remove');
         checks['a part is removed'] = chips().length === 2 && /Planning: definition, types ·/.test(line());
