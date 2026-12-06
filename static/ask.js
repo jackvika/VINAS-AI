@@ -290,6 +290,14 @@ const Ask = (() => {
         return { wanted, titles, verbs, size: sized ? SIZE[sized] : null, rest: wanted.filter((w) => w !== sized), thing: thing ? stem(thing[1].split(' ').pop()) : null };
     }
 
+    /**
+     * How far a source is trusted, when two say about as much: the model answers of the class notes first, then the class
+     * notes, then the Indian e-PG Pathshala books written for these courses, then the other textbooks, then Wikipedia, and
+     * Wikibooks last.
+     */
+    const PRIORITY = [[/^notes-answers-/, 1.25], [/^notes-/, 1.2], [/^epg-/, 1.1], [/./, 1.05]];
+    const priorityOf = (page) => (page.book ? PRIORITY.find(([p]) => p.test(page.book))[1] : /wikibooks\.org/.test(page.url || '') ? 0.92 : 1);
+
     /** Scores every line against the question: BM25, with bonuses for the section, the place and the kind of answer. */
     function rank(asked, pages) {
         const all = pages.flatMap((p) => read(p));
@@ -356,7 +364,7 @@ const Ask = (() => {
             s.replies = replies(asked, s, about);
             if (s.replies && exact.length && !exact.includes(s.page) && ['when', 'who', 'number'].includes(asked.kind)) s.replies = Boolean(about.size || about.thing);
             if (s.replies) score += 9 + (s.lead ? 4 : 0) + (asked.kind === 'why' ? 4 : 0);
-            s.score = score * [1.3, 1, 0.85][Math.min(2, s.page.order)];
+            s.score = score * [1.3, 1, 0.85][Math.min(2, s.page.order)] * (score > 0 ? priorityOf(s.page) : 1);
         }
         return { all, wanted, why: asked.kind === 'why', list: asked.kind === 'list' };
     }
@@ -1577,26 +1585,52 @@ const Ask = (() => {
      * Within a subject, the answer comes from the course's books and class notes when they hold one: Wikipedia is asked only
      * when they give no sure answer of at least half the length, or none at all.
      */
+    /**
+     * Every source is asked, every time: the course's books and class notes by themselves, and then Wikipedia (or Wikibooks)
+     * beside them. The two answers are then weighed. What the books say leads, in the order of PRIORITY; what Wikipedia adds
+     * that the books do not say fills the answer up to its length. Wikipedia's answer stands alone only where the books have
+     * nothing sure.
+     */
     async function find(question, lang, size, books, pool, subject, options = {}) {
-        if (books && books.length && lang !== 'hi' && typeof Book === 'object' && readerReady()) {
-            const own = await findIn(question, lang, size, books, pool, subject, { ...options, booksOnly: true });
-            const got = (own.parts || []).reduce((n, p) => n + (p.words || 0), 0);
-            if (own.parts && own.parts.length && own.sure !== false && got >= 0.5 * (size || own.size || 0)) return { ...own, fromBooks: true };
-            if (!own.parts || !own.parts.length) {
-                pool.length = 0;
-                return findIn(question, lang, size, books, pool, subject, options);
-            }
-            // What the books gave stands when Wikipedia cannot be reached, or gives less.
-            const kept = [...pool];
-            pool.length = 0;
-            let wiki = null;
-            try { wiki = await findIn(question, lang, size, books, pool, subject, options); } catch { wiki = null; }
-            const more = wiki && wiki.parts ? wiki.parts.reduce((n, p) => n + (p.words || 0), 0) : 0;
-            if (wiki && wiki.parts && wiki.parts.length && (wiki.sure !== false || own.sure === false) && more > got) return wiki;
-            pool.splice(0, pool.length, ...kept);
-            return { ...own, fromBooks: true };
+        if (!(books && books.length && lang !== 'hi' && typeof Book === 'object' && readerReady())) return findIn(question, lang, size, books, pool, subject, options);
+        const own = await findIn(question, lang, size, books, pool, subject, { ...options, booksOnly: true });
+        const ownPool = pool.splice(0);
+        let wiki = null;
+        let down = null;
+        try { wiki = await findIn(question, lang, size, books, pool, subject, options); } catch (error) { down = error; }
+        const wikiPool = pool.splice(0);
+        const has = (r) => Boolean(r && r.parts && r.parts.length);
+        const wordsOf = (r) => (has(r) ? r.parts.reduce((n, p) => n + (p.words || 0), 0) : 0);
+        if (!has(own)) {
+            if (down) throw down;
+            pool.push(...wikiPool);
+            return wiki;
         }
-        return findIn(question, lang, size, books, pool, subject, options);
+        // The books lead, and what Wikipedia found stays at hand for the introduction, examples and conclusion.
+        pool.push(...ownPool, ...wikiPool.filter((x) => !ownPool.some((y) => y.text === x.text)));
+        if (!has(wiki)) return { ...own, fromBooks: true };
+        const target = size || own.size || 0;
+        const got = wordsOf(own);
+        // The books have nothing sure, or much too little, where Wikipedia is sure: its answer, with the books beside it.
+        if ((own.sure === false && wiki.sure !== false) || (got < 0.5 * target && wiki.sure !== false && wordsOf(wiki) > got && wiki.parts.length > 1)) {
+            pool.splice(0, pool.length, ...wikiPool, ...ownPool.filter((x) => !wikiPool.some((y) => y.text === x.text)));
+            return wiki;
+        }
+        // The steps or kinds of the class notes, in their order, are the answer as they are.
+        if (own.ordered || own.parts.length !== 1 || wiki.sure === false || got >= 0.92 * target) return { ...own, fromBooks: true };
+        // What Wikipedia adds: its chosen sentences that the books do not already say, best first, up to the length asked for.
+        const mine = own.parts[0].chosen;
+        const fill = [];
+        let total = got;
+        for (const x of wiki.parts.flatMap((p) => p.chosen)) {
+            if (total >= 0.95 * target) break;
+            if (x.item || (x.judged !== undefined && x.judged < 0.1) || total + length(x) > target * 1.05) continue;
+            if ([...mine, ...fill].some((y) => y.text === x.text || jaccard(y.text, x.text) >= 0.5)) continue;
+            fill.push(x);
+            total += length(x);
+        }
+        if (!fill.length) return { ...own, fromBooks: true };
+        return { ...own, fromBooks: true, mixed: true, parts: [{ ...own.parts[0], chosen: [...mine, ...fill], words: total }] };
     }
 
     async function findIn(question, lang, size, books, pool, subject, { aspect = '', topic = '', claim = null, about = '', facet = '', booksOnly = false } = {}) {
