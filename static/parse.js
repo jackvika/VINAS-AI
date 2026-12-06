@@ -339,7 +339,7 @@ const Parse = (() => {
     const DO = '(?:explain|describe|discuss|define|state|examine|analy[sz]e|evaluate|outline|mention|list(?: out)?|enumerate|elaborate(?: on| upon)?|write|give|comment(?: on| upon)?|illustrate|highlight|identify|name|point out|narrate|elucidate|throw light on|bring out|differentiate|distinguish|compare|trace|classify|justify|summari[sz]e|suggest|show|draw)';
     const WH = /^(?:what|why|how|when|where|who|which|whose|whom|is|are|does|do|can|should|did|was|were)\b/i;
     const ABOUT = '(?:explain|describe|discuss|define|state|examine|analy[sz]e|evaluate|outline|mention|list(?: out)?|enumerate|elaborate(?: on| upon)?|give(?: (?:an? )?(?:account|idea|outline|overview) of)?|illustrate|highlight|identify|name|point out|narrate|elucidate|throw light on|bring out|trace|classify|summari[sz]e|what (?:is|are|were|was)|comment (?:on|upon)|write(?: (?:an? |the )?(?:(?:short|brief|detailed|critical|explanatory)\\s+)*(?:notes?|essays?|answers?|account|paragraph)(?:s)?(?: on| about| of)?)?)';
-    const FILL = /\s*,?\s+(?:with (?:special )?reference to|in (?:the )?(?:context|case|light) of|in (?:the )?(?:indian? (?:context|economy|business|scenario)|india)\b|in (?:an? |the |any |our )?(?:(?:large|modern|big|small|business|today's|present|present-day|current|given|your)\s+)*(?:organi[sz]ations?|enterprises?|firms?|compan(?:y|ies)|business(?: world)?|industry|industries|scenario|times?|world|era|society)\b|for (?:an? |the |any )?(?:(?:large|modern|big|small|business|the success of)\s+)*(?:organi[sz]ations?|enterprises?|firms?|compan(?:y|ies)|business|managers?|survival|success)\b|to (?:an? |the )?(?:organi[sz]ations?|compan(?:y|ies)|business|firms?|managers?)\b|given by|as given by|propounded by|suggested by|in your own words|with the help of|along with|as (?:required|prescribed|laid down|specified|defined|mentioned|given) (?:under|by|in)|as per).*$/i;
+    const FILL = /\s*,?\s+(?:with (?:special )?reference to|in (?:the )?(?:context|case|light) of|in (?:the )?(?:indian? (?:context|economy|business|scenario)|india)\b|in (?:an? |the |any |our )?(?:(?:large|modern|big|small|business|today's|present|present-day|current|given|your)\s+)*(?:organi[sz]ations?|enterprises?|firms?|compan(?:y|ies)|business(?: world)?|industry|industries|scenario|times?|world|era|society)\b|for (?:an? |the |any )?(?:(?:large|modern|big|small|business|the success of)\s+)*(?:organi[sz]ations?|enterprises?|firms?|compan(?:y|ies)|business|managers?|survival|success)\b|to (?:an? |the )?(?:organi[sz]ations?|compan(?:y|ies)|business|firms?|managers?)\b|given by|as given by|propounded by|suggested by|in your own words|with the help of|along with|as (?:required|prescribed|laid down|specified|defined|mentioned|given) (?:under|by|in)|as per\b|as (?:an? |the )(?:(?:core|key|important|basic|primary|major|vital|essential|main|fundamental|crucial|central)\s+)*(?:managerial|management|business|organi[sz]ational)\s+(?:functions?|activit(?:y|ies)|process|tool)\b).*$/i;
     const CONTEXT = /\s+(?:as (?:an? )?(?:function|element|part|step|tool|aspect|branch|field|managerial function) of|in|under|within|for)\s+(.{3,60})$/i;
 
     // What is known of topics: filled by teach().
@@ -963,7 +963,12 @@ const Parse = (() => {
         });
         const build = (r) => {
             let parts = [];
-            for (const p of r.parts) if (!parts.some((x) => x.facet === p.facet && norm(x.topic) === norm(p.topic))) parts.push(p);
+            // "Explain directing. Discuss its meaning, functions, advantages and limitations": where the question names what it
+            // wants of a topic, the usual features and importance of the bare "Explain directing" are not asked as well; what it
+            // is still opens the answer.
+            const named = new Set(r.parts.filter((p) => !p.whole).map((p) => norm(p.topic)));
+            const kept = r.parts.filter((p) => !(p.whole && p.facet !== 'definition' && named.has(norm(p.topic))));
+            for (const p of kept) if (!parts.some((x) => x.facet === p.facet && norm(x.topic) === norm(p.topic))) parts.push(p);
             if (r.hows.includes('evaluate') && parts.length && !parts.some((p) => p.facet === 'comparison' || p.claim)) {
                 const t = parts[0];
                 for (const facet of ['advantages', 'limitations']) if (!parts.some((p) => p.facet === facet)) parts.push({ ...t, facet, whole: false });

@@ -17,6 +17,8 @@ const Book = (() => {
 
     function stem(word) {
         let w = word.toLowerCase().replace(/['’]s$/, '');
+        // Directing, the function of management, is not "direct" (direct tax, site-directed, direct impingement).
+        if (/^direct(?:ing|ion)$/.test(w)) return 'directing';
         // "Importance of planning" finds "Is Planning Important": the noun and the adjective are one word here.
         w = w.replace(/^(importan|significan|relevan|dependen|differen|efficien)(?:ce|ces|cy|t|tly)$/, '$1');
         if (w.length > 4) {

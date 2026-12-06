@@ -42,6 +42,8 @@ const Ask = (() => {
 
     function stem(word) {
         let w = word.toLowerCase().replace(/['’]s$/, '');
+        // Directing, the function of management, is not "direct" (direct tax, site-directed, direct impingement).
+        if (/^direct(?:ing|ion)$/.test(w)) return 'directing';
         if (w.length > 4) w = w.replace(/ies$/, 'y').replace(/(?:ations?|ings?|ments?|ness|edly|ed|es|ly|s)$/, '');
         return w.length > 4 ? w.replace(/e$/, '') : w;
     }
@@ -730,6 +732,13 @@ const Ask = (() => {
             ['Leading', 'leading motivating guiding leadership', '', 'leadership', { aliases: ['directing', 'leadership', 'direction'], keywords: ['motivat', 'communicat', 'guid', 'influence', 'supervis', 'inspire'], blocked: ['leading (?:company|companies|brand|cause|producer|firms?)'] }],
             ['Controlling', 'controlling control standards performance', '', '', { aliases: ['control'], keywords: ['standards', 'measure', 'compare', 'deviation', 'corrective', 'performance', 'feedback'], blocked: ['birth control', 'price control', 'rent control', 'quality control', 'statistical'] }],
         ], { related: ['levels of management', 'managerial roles', 'managerial skills'], facet_blocked: { functions: ['fourteen principles', '14 principles'] } }],
+        // The elements of directing, as the class notes give them: not the functions of management, of which directing is one.
+        [/\b(?:functions?|elements?|components?|aspects?|tools?|techniques?|parts?) of direct(?:ing|ion)\b|\bdirect(?:ing|ion) (?:functions?|elements?)\b/i, 'directing', [
+            ['Supervision', 'supervision supervisor oversee guide work', 'Supervisor', 'supervision supervising', { aliases: ['supervision', 'supervising', 'oversight'], keywords: ['observing', 'oversee', 'guiding', 'instructions', 'check', 'standards', 'quality', 'subordinates'], blocked: ['supervisory board'] }],
+            ['Leadership', 'leadership leading influence guide', '', 'leadership leading', { aliases: ['leadership', 'leading'], keywords: ['influence', 'guide', 'vision', 'example', 'followers', 'common objectives'], blocked: ['leading (?:company|companies|brand|cause|producer|firms?)'] }],
+            ['Motivation', 'motivation motivate incentives', '', 'motivation motivating', { aliases: ['motivation', 'motivating'], keywords: ['incentives', 'encourag', 'needs', 'recognition', 'pay', 'effort', 'willing'] }],
+            ['Communication', 'communication information instructions feedback', '', 'communication communicating', { aliases: ['communication', 'communicating'], keywords: ['information', 'instructions', 'feedback', 'exchange', 'understanding', 'downward', 'upward'] }],
+        ], { ask: 'What is the role of {item} in directing?', related: ['functions of management', 'leadership styles', 'theories of motivation'], blocked: ['planning, organi[sz]ing'], facet_blocked: {} }],
         // A complete set of financial statements, as Ind AS 1 (paragraph 10) and section 2(40) of the Companies Act, 2013 name it.
         [/\b(?:components?|elements?|parts?|types?|kinds?|contents?) of (?:the |a )?(?:complete set of )?financial statements?\b|\bcomplete set of financial statements\b|\bfinancial statements? (?:components|comprises?|include)\b/i, 'financial statements', [
             ['Balance sheet', 'balance sheet financial position assets liabilities', 'Balance sheet', 'balance', { aliases: ['balance sheet', 'statement of financial position'], keywords: ['assets', 'liabilities', 'equity', 'financial position', 'end of the period', 'current', 'non-current'] }],
@@ -951,8 +960,10 @@ const Ask = (() => {
         }
         if (parts.length < Math.max(2, Math.ceil(items.length / 2))) return null;
         parts.missing = items.map((x) => x[0]).filter((n) => !parts.some((x) => x.head === n));
-        // No item has more than twice the words of another.
-        const least = Math.max(25, Math.min(...parts.map((x) => x.words)));
+        // No item has more than twice the words of another; an item the sources hardly speak of (a line of ten words) does not
+        // cut the others down to its size.
+        const fair = parts.map((x) => x.words).filter((w) => w >= 20);
+        const least = Math.max(25, fair.length ? Math.min(...fair) : 0);
         for (const x of parts) {
             while (x.words > 2 * least && x.chosen.length > 1) x.words -= length(x.chosen.pop());
         }
@@ -1285,6 +1296,11 @@ const Ask = (() => {
     }
     const EXAMPLE = /\b(?:for example|for instance|such as|e\.g\.|examples? (?:of|include|includes|is|are))\b/i;
 
+    // Words without one of which a sentence does not speak of the limitations, or the advantages, of a thing.
+    const FACET_SAYS = {
+        limitations: /\b(?:limit|disadvantag|drawback|demerit|problem|difficult|weakness|criticis|cannot|can ?not|fails?\b|failure|costly|expensive|time[- ]consuming|rigid|resist|conflict|lacks?\b|too much|excessive|delay)/i,
+        advantages: /\b(?:advantag|benefit|merit|importan|significan|helps?\b|enables?|improv|essential|ensures?|increas|better|effective|facilitat|motivat|achiev)/i,
+    };
     const HEADS = { features: ['characteristics', 'Characteristics'], types: ['types', 'Types'], importance: ['importance', 'Importance'], objectives: ['objectives', 'Objectives'], principles: ['principles', 'Principles'], functions: ['functions', 'Functions'], advantages: ['advantages', 'Advantages'], limitations: ['disadvantages', 'Limitations'], factors: ['factors', 'Factors'], scope: ['scope', 'Scope'], effects: ['effects', 'Effects'] };
     /** The parts of a structured query as questions for the sources, each with its heading and its share of the words. */
     function asksOf(query) {
@@ -1321,7 +1337,8 @@ const Ask = (() => {
                 // Words of the examiner that the sources use too.
                 const own = /^(?:methods|techniques|tools|elements|components|sources|bases|instruments|styles|approaches|measures|dimensions|causes|determinants|responsibilities|duties|barriers|qualities|tools and techniques|obstacles|challenges|exceptions|rights|contents|remedies|rules|provisions|phases|essentials|modes|grounds|kinds)$/.test(p.word || '') ? p.word : '';
                 const [word, head] = own ? [own, name(own)] : [usual, head_];
-                Object.assign(one, { q: p.facet === 'importance' || p.facet === 'scope' ? `Explain the ${word} of ${t}` : `What are the ${word} of ${t}`, head: `${head} of ${t}`, aspect: /^(?:elements|components)$/.test(own) ? 'elements' : /^(?:methods|techniques|tools|approaches|measures|instruments|sources)$/.test(own) ? 'techniques' : ASPECT[p.facet] ? p.facet : '' });
+                // The books give the advantages of a function of management as its importance ("Importance of directing").
+                Object.assign(one, { q: p.facet === 'importance' || p.facet === 'scope' ? `Explain the ${word} of ${t}` : p.facet === 'advantages' && word === 'advantages' ? `What are the advantages and importance of ${t}` : `What are the ${word} of ${t}`, head: `${head} of ${t}`, aspect: /^(?:elements|components)$/.test(own) ? 'elements' : /^(?:methods|techniques|tools|approaches|measures|instruments|sources)$/.test(own) ? 'techniques' : ASPECT[p.facet] ? p.facet : '' });
             }
             out.push(one);
         }
@@ -1369,6 +1386,11 @@ const Ask = (() => {
                 const again = await find(long(`Explain ${part.topic}`), lang, share, books, pool, subject, { about: asks ? part.topic : '', facet: part.facet || '' });
                 if (again.parts.length && again.sure) got = again;
             }
+            // Limitations or advantages that no sentence speaks of are not found: what the topic is does not stand in for them.
+            const facetWords = FACET_SAYS[part.facet];
+            // Only what is not already shown under an earlier part counts.
+            const shownBefore = new Set(out.flatMap((p) => p.chosen.map((x) => x.text)));
+            if (facetWords && got.parts.length && !got.parts.some((p) => p.chosen.filter((x) => !shownBefore.has(x.text)).some((x) => facetWords.test(`${x.section || ''} ${x.text}`)))) got = { ...got, sure: false };
             if (!first) first = got;
             const placeOf = () => (part.head === 'Conclusion' ? 'Conclusion' : `${format === 'exam' ? `${out.filter((p) => p.head && p.head !== 'Conclusion').length + 1}. ` : ''}${part.head}`);
             // A part with no sure text still has its heading, and says so, in its own place.
@@ -1848,7 +1870,8 @@ const Ask = (() => {
         // What is asked of the topic, also when it is not a kind of list: "the rights of an unpaid seller".
         const FACETED = /^(?:right|dut|content|remed|rule|provision|exception|essential|source|theor|model|skill|network|function|objective|role|element|component|factor|caus|effect|method|techniq|principl|requisit|mode|ground|measur|tool|stag)/;
         // The words come stemmed: "phases" is "phas", "process" is "proces".
-        const kin = (w) => (/^(?:step|stag|phas|proces|procedur)/.test(w) ? 'step' : /^(?:typ|kind|classif|categor)/.test(w) ? 'type' : /^(?:barrier|obstacl|hindranc)/.test(w) ? 'barrier' : /^(?:disadvantag|limit|demerit|drawback)/.test(w) ? 'limit' : /^(?:advantag|merit|benefit)/.test(w) ? 'merit' : /^(?:featur|characteristic)/.test(w) ? 'feature' : /^(?:importanc|significanc)/.test(w) ? 'importance' : w);
+        // Advantages and importance are one ask in a heading: the notes answer "advantages of directing" under "Importance of directing".
+        const kin = (w) => (/^(?:step|stag|phas|proces|procedur)/.test(w) ? 'step' : /^(?:typ|kind|classif|categor)/.test(w) ? 'type' : /^(?:barrier|obstacl|hindranc)/.test(w) ? 'barrier' : /^(?:disadvantag|limit|demerit|drawback)/.test(w) ? 'limit' : /^(?:advantag|merit|benefit)/.test(w) ? 'importance' : /^(?:featur|characteristic)/.test(w) ? 'feature' : /^(?:importanc|significanc)/.test(w) ? 'importance' : w);
         // Each of "the accounting concepts" has a section of its own, so "types" is not in their headings.
         const want = [...new Set([...terms(asked.topics[0] || '').map(kin), ...terms(asked.q).filter((w) => kin(w) !== w || FACETED.test(w)).map(kin)])].filter((w) => w !== 'type');
         // "Explain the phases of a business cycle" comes as "Explain business cycle" with the facet beside it.

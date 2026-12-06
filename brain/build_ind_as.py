@@ -86,6 +86,8 @@ def clean(t):
     t = re.sub(r'\s+', ' ', t).strip()
     # The paragraph number ("10 A complete set", "38A An entity") goes; a list mark ("(a)") stays.
     t = re.sub(r'^\d{1,3}[A-Z]{0,2}\s+(?=[A-Z(])', '', t)
+    # ... also where no space was left after it: "113An entity shall".
+    t = re.sub(r'^\d{1,3}(?=[A-Z][a-z])', '', t)
     t = re.sub(r'\s*\[(?:Refer|refer)[^\]]*\]', '', t)
     return t.strip()
 
@@ -100,35 +102,51 @@ def standard(code, name, path):
     r = Reader()
     r.feed(raw[start:end if end > 0 else None])
     r.flush()
-    text, section = [], ''
+    text, section, parent, lead_in = [], '', '', ''
     for lead, body in r.out:
         lines = [x for x in body.split('\n')]
         head = clean(lead)
+        # A short line wholly in bold ("Notes", "Balance Sheet") heads the sections that follow it.
+        if head and head == clean(' '.join(lines)) and len(head.split()) <= 8 and not re.match(r'^\d|^\(', head) and not head.endswith(('.', ':')):
+            if STOP.match(head):
+                break
+            parent, section, lead_in = head, head, ''
+            continue
         # A heading is a name, not a sentence: "An entity shall classify all other assets as non-current." is a rule.
         if head and len(head.split()) <= 10 and not re.match(r'^\d|^\(', head) and not head.endswith('.') and len(lines) > 1:
             if STOP.match(head):
                 break
-            section = head
-            lines = lines[1:]
+            section = f'{parent}: {head}' if parent and parent.lower() not in head.lower() else head
+            lines, lead_in = lines[1:], ''
         t = clean(' '.join(lines))
         # A heading run into its paragraph with the number between: "Purpose of financial statements 9 Financial statements are ...".
         run = re.match(r'^([A-Z][A-Za-z,’\'/ -]{3,70}?)\s+\d{1,3}[A-Z]{0,2}\s+(?=[A-Z(])', t)
         if run and not run.group(1).rstrip().endswith('.'):
             if STOP.match(run.group(1)):
                 break
-            section, t = run.group(1).strip(), t[run.end():]
+            section, t, lead_in = run.group(1).strip(), t[run.end():], ''
         if STOP.match(t) and len(t.split()) <= 8:
             break
         if not t or SKIP.match(t) or t.startswith('Indian Accounting Standard') or 'paragraphs set in bold type' in t or len(t.split()) < 3:
             continue
-        # A point of a list ("(a) a balance sheet as at the end of the period;") stays a point.
-        kind = 'i' if re.match(r'^\([a-z]{1,3}\)\s', t) else 'p'
-        if kind == 'i':
-            t = re.sub(r'^\([a-z]{1,3}\)\s+', '', t).rstrip(' ;,')
-            t = t[0].upper() + t[1:]
-        elif len(t.split()) < 6:
+        # The points of a list, each under the line that leads into it: "The notes shall: (a) present ...; (b) disclose ..."
+        # become "The notes shall present ..." and "The notes shall disclose ...", each a sentence of its own. Without such a
+        # line a point ("A balance sheet as at the end of the period") stays a point.
+        if re.match(r'^\([a-z]{1,3}\)\s', t):
+            for point in re.split(r';\s*(?:and\s+|or\s+)?(?=\([a-z]{1,3}\)\s)', t):
+                point = re.sub(r'^\([a-z]{1,3}\)\s+', '', point).strip().rstrip(' ;,.')
+                point = re.sub(r'[;,]?\s+(?:and|or)$', '', point)
+                if len(point.split()) < 2:
+                    continue
+                if lead_in:
+                    text.append([section, 'p', f'{lead_in} {point[0].lower()}{point[1:]}.'])
+                else:
+                    text.append([section, 'i', point[0].upper() + point[1:]])
             continue
-        text.append([section, kind, t])
+        lead_in = t[:-1].strip() if t.endswith(':') and len(t.split()) <= 8 else ''
+        if lead_in or len(t.split()) < 6:
+            continue
+        text.append([section, 'p', t])
     return {'chapter': int(code.split()[-1]), 'in': 'Indian Accounting Standards', 'title': f'{code}, {name}', 'slug': SITE + path, 'text': text}
 
 
