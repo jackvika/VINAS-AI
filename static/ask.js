@@ -1091,6 +1091,8 @@ const Ask = (() => {
             const open = x.text.replace(/^(?:In [^,.]{3,40}|By contrast|On the other hand|Unlike [^,]{3,40}), /i, '').replace(/\s*\([^)]*\)/g, '').replace(/,\s*(?:also )?(?:known|called|referred to) as [^,]{2,40},/i, '');
             const at = open.search(verb);
             if (at < 2 || at > 110) return false;
+            // "Recruitment is an important job of the HR manager" praises the thing; it does not say what it is.
+            if (/^\s*(?:is|are)\s+(?:an?\s+|the\s+)?(?:very\s+|most\s+|really\s+)?(?:important|key|vital|crucial|major|essential|significant|big|difficult|challenging)\s+(?:job|part|function|role|task|aspect|step|tool|element|concern|area|activity|issue|responsibility)\b/i.test(open.slice(at))) return false;
             const before = terms(open.slice(0, at));
             // The topic is what the sentence is about: "the assessment of the function of the heart is" is about an assessment,
             // and "an accounting degree is" about a degree: the last word before the verb is the topic's own.
@@ -1677,7 +1679,7 @@ const Ask = (() => {
                 const wiki_ = (await articles(lang, pickTitles([await search(lang, subject ? `${topic} ${subject.toLowerCase()}` : topic, 4), ...(subject ? [await search(lang, topic, 4)] : [])], { kind: 'compare', topics: [topic], q: topic }), 1)).filter((p) => !subject || onTopic(coreOf({ topics: [topic], q: topic }), p));
                 // A video game called "Decisions, Decisions" is not about decisions.
                 const wiki = books ? wiki_.filter((p) => !NAMESAKE.test(p.text.slice(0, 260))) : wiki_;
-                const pages = [...wiki, ...own].map((p, order) => ({ ...p, order }));
+                const pages = (books ? [...own, ...wiki] : [...wiki, ...own]).map((p, order) => ({ ...p, order }));
                 if (!pages.length) continue;
                 const ranked = rank({ kind: 'compare', q: topic }, pages);
                 await judge({ kind: 'compare', q: `What is ${topic}?` }, ranked);
