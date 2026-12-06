@@ -63,7 +63,7 @@ const Ask = (() => {
         // "(10 marks)" says how long, as examiners expect.
         q = q.replace(/[([]?\s*(?:for\s+)?(\d{1,2})\s*(?:marks?|अंक)\s*[)\]]?/i, (_, n) => {
             const m = Number(n);
-            count = m <= 3 ? 80 : m <= 6 ? 220 : m <= 10 ? 400 : 550;
+            count = m <= 3 ? 80 : m <= 6 ? 220 : m <= 10 ? 425 : 550;
             return ' ';
         });
         // "in 200 words", "200-300 words", "(150 शब्द)", "100 shabd mein"
@@ -1127,9 +1127,19 @@ const Ask = (() => {
             && (!LEANS.test(x.text) || /^(?:thus|therefore|overall)\b/i.test(x.text)) && terms(x.text).some((w) => topic.has(w)) && (x.judged || 0) > 0.05)
             .sort((x, y) => (y.judged || 0) + (/^(?:in (?:conclusion|summary)|overall|thus|therefore|ultimately)/i.test(y.text) ? 0.5 : 0) - (x.judged || 0) - (/^(?:in (?:conclusion|summary)|overall|thus|therefore|ultimately)/i.test(x.text) ? 0.5 : 0))[0];
         const name = (asked.topics[0] || '').replace(/^(?:the|an?)\s+/i, '');
-        // As many points as the length can hold, so that each is written out.
-        const most = !result.size || result.size > 420 ? 8 : result.size > 250 ? 6 : result.size > 120 ? 4 : 3;
-        if (parts.length === 1) points = points.slice(0, most);
+        // The pattern of a descriptive answer: three or four points for ten marks, each written out, more only for a longer answer.
+        // What a point beyond them said stays when it belongs to the paragraph of a point that is kept.
+        const most = !result.size ? 4 : result.size > 700 ? 8 : result.size > 480 ? 6 : result.size > 250 ? 4 : 3;
+        if (parts.length === 1 && points.length > most) {
+            const kept = points.slice(0, most);
+            for (const p of points.slice(most)) {
+                for (const x of p.chosen) {
+                    const home = kept.find((k) => k.chosen.some((y) => y.page === x.page && y.block === x.block));
+                    if (home) home.chosen.push(x);
+                }
+            }
+            points = kept;
+        }
         for (const p of points) if (p.name && terms(p.name).join(' ') === terms(name).join(' ')) p.name = `More about ${p.name[0].toLowerCase()}${p.name.slice(1)}`;
         // What has the same heading stands together.
         points = points.filter((p, i) => {
@@ -1140,17 +1150,57 @@ const Ask = (() => {
         const heads = points.map((p) => p.name).filter(Boolean);
         const list = (x) => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} and ${x[x.length - 1]}`);
         const low = (t) => (/^[A-Z][a-z]/.test(t) && !/^(?:[A-Z][a-z]+ ){1,}[A-Z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
-        const short = heads.filter((h) => words(h).length <= 6 && !/[?:]/.test(h));
+        const short = heads.filter((h) => words(h).length <= 6 && !/[?:]/.test(h) && !/^More about /.test(h));
+        intro = [...intro];
+        points = points.map((p) => ({ ...p, chosen: [...p.chosen] }));
+        const seen = new Set([...intro, ...points.flatMap((p) => p.chosen)].map((x) => x.text));
+        const room = (result.size || 425) * 1.06;
+        let total = [...intro, ...points.flatMap((p) => p.chosen)].reduce((n, x) => n + length(x), 0);
+        const usable = (x) => !x.item && !seen.has(x.text) && !SIGNPOST.test(x.text) && !row(x.text) && !/\?/.test(x.text) && total + length(x) <= room;
+        // The introduction says what the topic is in fifty to sixty words: the next sentences of its own paragraph, while they fit.
+        for (let n = 0; n < 2 && intro.length && intro.reduce((v, x) => v + length(x), 0) < 45; n++) {
+            const last = intro[intro.length - 1];
+            const next = pool.find((x) => x.page === last.page && x.block === last.block && x.place === last.place + 1);
+            if (!next || !usable(next) || length(next) > 35 || intro.reduce((v, x) => v + length(x), 0) + length(next) > 62) break;
+            intro.push(next);
+            seen.add(next.text);
+            total += length(next);
+        }
+        // Every point: heading, explanation, example. The example is a sentence of the same source that gives one.
+        for (const p of points) {
+            if (p.chosen.some((x) => EXAMPLE.test(x.text))) continue;
+            const own = new Set(terms(p.name || ''));
+            const egs = pool.filter((x) => usable(x) && EXAMPLE.test(x.text) && length(x) >= 8 && length(x) <= 45 && (x.judged || 0) > 0.1
+                && p.chosen.some((y) => y.page === x.page) && (p.chosen.some((y) => y.page === x.page && y.block === x.block) || terms(x.text).some((w) => own.has(w))))
+                .map((x) => ({ x, after: p.chosen.findIndex((y) => y.page === x.page && y.block === x.block && y.place === x.place - 1) }))
+                // What leans on the sentence before comes only right after it.
+                .filter(({ x, after }) => after >= 0 || !LEANS.test(x.text) || /^(?:such as)\b/i.test(x.text))
+                .sort((m, n) => (n.after >= 0) - (m.after >= 0) || (n.x.judged || 0) - (m.x.judged || 0));
+            if (!egs.length) continue;
+            const { x, after } = egs[0];
+            const eg = { ...x, section: '' };
+            if (after >= 0) p.chosen.splice(after + 1, 0, eg);
+            else p.chosen.push(eg);
+            seen.add(x.text);
+            total += length(x);
+        }
         const out = [];
-        if (intro.length) out.push(part('Introduction', intro));
-        points.forEach((p, i) => out.push({ ...part(i ? '' : 'Explanation', p.chosen, `${i + 1}.${p.name ? ` ${p.name}` : ''}`), note: !i && points.length > 2 && heads.length === points.length ? `The answer is explained below under ${['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][points.length] || points.length} points.` : '' }));
+        // The introduction ends by saying what the answer will cover.
+        const covers = points.length > 1 && short.length === points.length ? `In this answer, we will discuss ${list(short.map(low))}.`
+            : points.length > 2 && heads.length === points.length ? `The answer is explained below under ${['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][points.length] || points.length} points.` : '';
+        if (intro.length) out.push({ ...part('Introduction', intro), tail: covers });
+        points.forEach((p, i) => out.push({ ...part(i ? '' : 'Explanation', p.chosen, `${i + 1}.${p.name ? ` ${p.name}` : ''}`), note: i || intro.length ? '' : covers }));
         if (result.sure !== false) {
-            const said = parts.length > 1 && short.length > 1 ? `Thus, ${name ? `${low(name)} can be understood through` : 'the topic covers'} ${list(short.map(low))}.` : '';
-            if (close) out.push(part('Conclusion', [close]));
-            else if (said) out.push({ ...part('Conclusion', []), note: said });
+            // A conclusion of forty to fifty words: the closing sentence of the source when there is one, a line that sums up the
+            // points, and one closing thought.
+            const through = short.length > 1 ? `${name ? `${low(name)} can be understood through` : 'the topic covers'} ${list(short.map(low))}.` : '';
+            const thought = name && short.length > 1 ? ` These ${['', '', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][short.length] || short.length} points work together, so they are best studied and applied as one whole rather than one at a time.` : '';
+            if (close) out.push({ ...part('Conclusion', [close]), tail: through && length(close) < 38 ? `Hence, ${through}${length(close) < 20 ? thought : ''}` : '' });
+            else if (through) out.push({ ...part('Conclusion', []), note: `To conclude, ${through}${thought}` });
         }
         return { ...result, parts: out };
     }
+    const EXAMPLE = /\b(?:for example|for instance|such as|e\.g\.|examples? (?:of|include|includes|is|are))\b/i;
 
     const HEADS = { features: ['characteristics', 'Characteristics'], types: ['types', 'Types'], importance: ['importance', 'Importance'], objectives: ['objectives', 'Objectives'], principles: ['principles', 'Principles'], functions: ['functions', 'Functions'], advantages: ['advantages', 'Advantages'], limitations: ['disadvantages', 'Limitations'], factors: ['factors', 'Factors'], scope: ['scope', 'Scope'], effects: ['effects', 'Effects'] };
     /** The parts of a structured query as questions for the sources, each with its heading and its share of the words. */
@@ -1263,7 +1313,7 @@ const Ask = (() => {
                 const same = (t) => terms(t).join(' ') === terms(part.topic || '').join(' ') || terms(t).join(' ') === terms(part.head).join(' ');
                 const sub_ = p.head === 'Conclusion' || p.head === 'Introduction' ? '' : (p.sub || '').replace(/^\d+\.\s*/, '') || (got.asked.kind === 'compare' ? p.head : '');
                 const sub = same(sub_.replace(/^More about /, '')) ? '' : sub_;
-                out.push({ ...p, note: '', head: p.head === 'Conclusion' ? 'Conclusion' : opened ? '' : name, sub: p.head === 'Conclusion' ? '' : sub, chosen, words: chosen.reduce((n, x) => n + length(x), 0) });
+                out.push({ ...p, note: '', tail: p.head === 'Introduction' ? '' : p.tail || '', head: p.head === 'Conclusion' ? 'Conclusion' : opened ? '' : name, sub: p.head === 'Conclusion' ? '' : sub, chosen, words: chosen.reduce((n, x) => n + length(x), 0) });
                 opened = true;
             }
             if (!opened) {
@@ -1278,6 +1328,12 @@ const Ask = (() => {
         // The conclusion of a statement is the end of its answer.
         const ends = out.filter((p) => p.head === 'Conclusion');
         out.splice(0, out.length, ...out.filter((p) => p.head !== 'Conclusion'), ...ends);
+        // An exam answer ends with a conclusion: where no source sentence closes it, one line names what was covered.
+        const covered = out.filter((p) => p.head && p.head !== 'Conclusion').map((p) => p.head.replace(/^\d+\.\s*/, '')).filter((h) => words(h).length <= 8);
+        if (format === 'exam' && asks && !ends.length && covered.length > 1) {
+            const low = (t) => (/^[A-Z][a-z]/.test(t) && !/^(?:[A-Z][a-z]+ ){1,}[A-Z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+            out.push({ head: 'Conclusion', sub: '', chosen: [], cover: 1, wanted: 1, words: 0, note: `To conclude, this answer has covered the ${covered.slice(0, -1).map(low).join(', ')} and ${low(covered[covered.length - 1])}.${read_.topic ? ` Hence, these together give a full picture of ${String(read_.topic).replace(/^(?:the|an?)\s+/i, '')}.` : ''}` });
+        }
         const asked = { ...(first ? first.asked : understand(question)), kind: 'several', topics: [read_.topic || (first ? first.asked.topics[0] : question)] };
         if (!any) {
             const pool = [];
@@ -1949,6 +2005,51 @@ const Ask = (() => {
     }
 
     /** Builds the answer from text nodes only, so nothing from outside can become a tag. */
+    /**
+     * The quick check of a descriptive answer, made from the answer itself: an introduction of fifty to sixty words, a heading and an
+     * example in every point, a conclusion of forty to fifty words, and the length the marks ask for. Ten marks: 400 to 450 words.
+     */
+    function check(result) {
+        const count = (t) => (String(t || '').match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length;
+        const sizeOf = (p) => p.words + count(p.note) + count(p.tail);
+        const EG = /\b(?:for example|for instance|such as|e\.g\.|examples? (?:of|include|includes|is|are))\b/i;
+        const intro = result.parts.filter((p) => p.head === 'Introduction');
+        const end = result.parts.filter((p) => p.head === 'Conclusion');
+        // A point starts at a numbered heading or sub-heading; what follows without one belongs to it.
+        const points = [];
+        for (const p of result.parts) {
+            if (p.head === 'Introduction' || p.head === 'Conclusion') continue;
+            const name = /^\d+\./.test(p.sub || '') ? p.sub : /^\d+\./.test(p.head || '') ? (p.sub ? `${p.head}: ${p.sub}` : p.head) : '';
+            if (name || !points.length) points.push({ name: name.replace(/^\d+\.\s*/, ''), text: [], words: 0 });
+            const at = points[points.length - 1];
+            at.text.push(...p.chosen.map((x) => x.text));
+            at.words += sizeOf(p);
+        }
+        const total = result.parts.reduce((n, p) => n + sizeOf(p), 0);
+        const want = result.size || 425;
+        const [low, high] = want === 425 ? [400, 450] : [Math.round(want * 0.94), Math.round(want * 1.06)];
+        const introWords = intro.reduce((n, p) => n + sizeOf(p), 0);
+        const endWords = end.reduce((n, p) => n + sizeOf(p), 0);
+        const named = points.filter((p) => p.name);
+        const noExample = points.filter((p) => !p.text.some((t) => EG.test(t)));
+        const tick = (ok) => (ok === null ? '•' : ok ? '✓' : '✗');
+        const rows = [
+            [introWords >= 40 && introWords <= 70, `Introduction: ${introWords ? `${introWords} words` : 'none'} (aim 50 to 60: define the topic and say what the answer covers)`],
+            [points.length >= 3 && named.length === points.length, `Main points: ${points.length}, ${named.length === points.length ? 'each with a heading' : `${points.length - named.length} without a heading`} (aim 3 to 4 for 10 marks)`],
+            [points.length > 0 && !noExample.length, `Example in every point: ${points.length - noExample.length} of ${points.length}${noExample.length ? `. Add your own for: ${noExample.map((p) => p.name || 'the unnamed point').join(', ')}` : ''}`],
+            [endWords >= 30 && endWords <= 60, `Conclusion: ${endWords ? `${endWords} words` : 'none'} (aim 40 to 50: sum up and end with one closing thought)`],
+            [total >= low && total <= high, `Word count: ${total} (aim ${low} to ${high})`],
+            [null, 'In your own words: these sentences come from the sources. Rewrite them before you submit (Plain words can help).'],
+        ];
+        const box = el('section');
+        box.className = 'prepared pattern-check';
+        box.append(el('h3', 'Quick check before you submit'));
+        const list = el('ul');
+        for (const [ok, text] of rows) list.append(el('li', `${tick(ok)} ${text}`));
+        box.append(list);
+        return box;
+    }
+
     function show(question, result) {
         const sources = [];
         const lines = [`# ${question}`, ''];
@@ -2024,11 +2125,18 @@ const Ask = (() => {
                     lines[lines.length - 1] += ` [${n}]`;
                 } else if (!s.item) spot.append(' ');
             }
+            if (part.tail) {
+                const made = el('p', `${MADE}: ${part.tail}`);
+                made.className = 'prepared';
+                body.append(made);
+                lines.push('', `${MADE}: ${part.tail}`);
+            }
             lines.push('');
         }
         // An example that was asked for, and that no sentence gives.
         const eg = course && course.with.includes('examples') && !/\b(?:for example|for instance|such as|e\.g\.|examples?)\b/i.test(result.parts.flatMap((p) => p.chosen.map((x) => x.text)).join(' ')) ? 'Not sure: no example was found in the sources.' : '';
         if (course) by('answer-body').append(...extras(course, lines));
+        if (!note && by('format').value === 'exam') by('answer-body').append(check(result));
         for (const line of [eg, gap, result.checklist && result.checklist.length ? `To cover: ${result.checklist.join(', ')}.` : ''].filter(Boolean)) {
             const made = el('p', line);
             made.className = 'prepared gap';

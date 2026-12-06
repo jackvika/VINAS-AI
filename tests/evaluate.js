@@ -188,7 +188,7 @@
         const marks = /[([]?\s*(?:for\s+)?(\d{1,2})\s*(?:marks?|अंक)\s*[)\]]?/i.exec(q);
         return { parts: parts.map((p) => ({ ...p, weight: 1 })), command: sense.kind === 'compare' ? 'compare' : sense.kind === 'define' && parts.length === 1 ? 'define' : sense.kind === 'list' ? 'list' : 'explain', marks: marks ? Number(marks[1]) : null, words: told.words || 400, subject: guessed(q), language: /\p{Script=Devanagari}/u.test(q) ? 'hi' : 'en', alternatives: [] };
     };
-    const WORDS = [[2, 50], [3, 80], [5, 180], [6, 220], [7.5, 280], [10, 400], [12, 480], [15, 600], [16, 640], [20, 800]];
+    const WORDS = [[2, 50], [3, 80], [5, 180], [6, 220], [7.5, 280], [10, 425], [12, 480], [15, 600], [16, 640], [20, 800]];
     const wordsFor = (marks) => {
         if (marks === null) return 400;
         const k = WORDS.findIndex(([m]) => m >= marks);
@@ -277,7 +277,7 @@
         const pressed = async (text) => { [...by('understood').querySelectorAll('button')].find((x) => x.textContent === text).click(); await done(); };
         say('The line above an answer');
         await ask('Q.2 Define planing. Explain its types and importance. (10M)');
-        checks['the line'] = line() === 'Understood as: Planning: definition, types, importance · Principles and Practices of Management · 10 marks (~400 words)';
+        checks['the line'] = line() === 'Understood as: Planning: definition, types, importance · Principles and Practices of Management · 10 marks (~425 words)';
         checks['spelling is told'] = /Spelling read as: planning/.test(by('understood').textContent);
         checks['no labels of the workings'] = !/Prepared by VINAS/.test(by('understood').textContent + by('answer').textContent);
         const copy = by('answer-text').value;

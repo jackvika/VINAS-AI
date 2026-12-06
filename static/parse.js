@@ -307,7 +307,7 @@ const Parse = (() => {
     // ---- One structured query ----
     // Everything below turns a question into one object: its parts, each a topic with a facet and a weight, the command, the marks and the words.
 
-    const MARKS = [[2, 50], [3, 80], [5, 180], [6, 220], [7.5, 280], [10, 400], [12, 480], [15, 600], [16, 640], [20, 800]];
+    const MARKS = [[2, 50], [3, 80], [5, 180], [6, 220], [7.5, 280], [10, 425], [12, 480], [15, 600], [16, 640], [20, 800]];
     /** How many words an answer for so many marks has. */
     function wordsFor(marks) {
         if (!marks) return 400;
