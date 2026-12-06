@@ -1525,8 +1525,36 @@ const Ask = (() => {
         return { asked, parts: chosen.length ? [{ head: '', chosen, cover: 1, wanted: 1, words: total }] : [], size, told, sure: chosen.length > 0 };
     }
 
-    async function find(question, lang, size, books, pool, subject, { aspect = '', topic = '', claim = null, about = '', facet = '' } = {}) {
+    /**
+     * Within a subject, the answer comes from the course's books and class notes when they hold one: Wikipedia is asked only
+     * when they give no sure answer of at least half the length, or none at all.
+     */
+    async function find(question, lang, size, books, pool, subject, options = {}) {
+        if (books && books.length && lang !== 'hi' && typeof Book === 'object' && readerReady()) {
+            const own = await findIn(question, lang, size, books, pool, subject, { ...options, booksOnly: true });
+            const got = (own.parts || []).reduce((n, p) => n + (p.words || 0), 0);
+            if (own.parts && own.parts.length && own.sure !== false && got >= 0.5 * (size || own.size || 0)) return { ...own, fromBooks: true };
+            if (!own.parts || !own.parts.length) {
+                pool.length = 0;
+                return findIn(question, lang, size, books, pool, subject, options);
+            }
+            // What the books gave stands when Wikipedia cannot be reached, or gives less.
+            const kept = [...pool];
+            pool.length = 0;
+            let wiki = null;
+            try { wiki = await findIn(question, lang, size, books, pool, subject, options); } catch { wiki = null; }
+            const more = wiki && wiki.parts ? wiki.parts.reduce((n, p) => n + (p.words || 0), 0) : 0;
+            if (wiki && wiki.parts && wiki.parts.length && (wiki.sure !== false || own.sure === false) && more > got) return wiki;
+            pool.splice(0, pool.length, ...kept);
+            return { ...own, fromBooks: true };
+        }
+        return findIn(question, lang, size, books, pool, subject, options);
+    }
+
+    async function findIn(question, lang, size, books, pool, subject, { aspect = '', topic = '', claim = null, about = '', facet = '', booksOnly = false } = {}) {
         const asked = understand(question);
+        // Lists of items and comparisons have their own ways, with Wikipedia beside the books; they are not tried twice.
+        if (booksOnly && (asked.kind === 'compare' || (['list', 'explain', 'define'].includes(asked.kind) && ITEMS.some(([pattern]) => pattern.test(asked.q))))) return { asked, parts: [] };
         if (about) asked.course = true;
         if (aspect) asked.aspect = aspect;
         // A statement is about its subject; the whole of it says what to look for.
@@ -1609,12 +1637,18 @@ const Ask = (() => {
         }
         // A reason is seldom in an article named after the words of the question, so the whole question leads.
         if (asked.kind === 'why' || asked.kind === 'number') queries.reverse();
+        // A business question is answered from the course's books and class notes first. Within a subject, when the reader is
+        // sure they answer, Wikipedia is not asked at all; it is asked only when they do not.
+        const fromBook = lang !== 'hi' && typeof Book === 'object' && (['define', 'explain', 'list'].includes(asked.kind) || (asked.kind === 'why' && books) || (asked.kind === 'why' && /\b(?:firms?|compan(?:y|ies)|business(?:es)?|managers?|employees?|consumers?|customers?|markets?|organi[sz]ations?)\b/i.test(asked.q)));
+        let book = fromBook ? await Book.find(asked.q, booksOnly ? 3 : 2, books ? 0.5 : 0.9, books) : [];
+        const notes = book.filter((p) => /^notes-/.test(p.book) && p.chance >= 0.9);
+        if (booksOnly && !book.length) return { asked, parts: [] };
         const searches = [];
-        for (const q of queries) searches.push(await search(lang, q, 5));
-        if (!searches.some((x) => x.length)) return { asked, parts: [] };
-        let titles = pickTitles(searches, asked);
-        titles = await sortTitles(lang, titles, asked);
-        if (topical && lang !== 'hi' && ['explain', 'list'].includes(asked.kind)) {
+        if (!booksOnly) for (const q of queries) searches.push(await search(lang, q, 5));
+        if (!booksOnly && !searches.some((x) => x.length) && !book.length) return { asked, parts: [] };
+        let titles = booksOnly ? [] : pickTitles(searches, asked);
+        if (!booksOnly) titles = await sortTitles(lang, titles, asked);
+        if (!booksOnly && topical && lang !== 'hi' && ['explain', 'list'].includes(asked.kind)) {
             // The article on the thing itself comes before one on a part of it.
             const core = coreOf(asked);
             const own = titles.findIndex((x) => { const t = [...new Set(terms(x.title.replace(/\(.*?\)/g, '')))]; return t.length === core.length && t.every((w) => core.includes(w)); });
@@ -1624,11 +1658,12 @@ const Ask = (() => {
                 if (found) titles.unshift({ pageid: found.pageid, title: found.title, points: 1 });
             }
         }
-        let merged = await articles(lang, titles, 3);
-        // A business question is answered from the textbook first; Wikipedia adds to it.
-        if (lang !== 'hi' && typeof Book === 'object' && (['define', 'explain', 'list'].includes(asked.kind) || (asked.kind === 'why' && books) || (asked.kind === 'why' && /\b(?:firms?|compan(?:y|ies)|business(?:es)?|managers?|employees?|consumers?|customers?|markets?|organi[sz]ations?)\b/i.test(asked.q)))) {
-            let book = await Book.find(asked.q, 2, books ? 0.5 : 0.9, books);
-            const notes = book.filter((p) => /^notes-/.test(p.book) && p.chance >= 0.9);
+        let merged = booksOnly ? [] : await articles(lang, titles, 3);
+        if (booksOnly) {
+            const wide = about && aspect !== 'types' && !notes.length ? book.filter((x) => !narrow(x, about, asked.q)) : book;
+            merged = (wide.length ? wide : book).map((p, order) => ({ ...p, order }));
+        }
+        else if (fromBook) {
             // A chapter on one kind of the thing ("cross-cultural training") is not on the thing; a section of the class notes
             // headed with what was asked ("Eight Barriers to Effective Listening") is.
             if (about && aspect !== 'types' && !notes.length) {
@@ -2126,10 +2161,10 @@ const Ask = (() => {
                 } else if (!s.item) spot.append(' ');
             }
             if (part.tail) {
-                const made = el('p', `${MADE}: ${part.tail}`);
+                const made = el('p', part.tail);
                 made.className = 'prepared';
                 body.append(made);
-                lines.push('', `${MADE}: ${part.tail}`);
+                lines.push('', part.tail);
             }
             lines.push('');
         }
@@ -2195,7 +2230,7 @@ const Ask = (() => {
             return yes;
         });
         patience++;
-        await Promise.race([ok, new Promise((done) => { setTimeout(done, patience > 1 ? 8000 : 45000); })]);
+        await Promise.race([ok, new Promise((done) => { setTimeout(done, patience > 1 ? 60000 : 120000); })]);
     };
 
     // The subjects of the BBA. A subject says which textbooks to look in.
