@@ -74,6 +74,14 @@ def table_rows(page):
         # Each cell read from the page, so that the words keep their spaces.
         rows = [[clean(page.get_text('text', clip=c)) if c else '' for c in r.cells] for r in tab.rows]
         rows = [r for r in rows if any(r)]
+        # A cell of several lines comes as several rows, the later ones with an empty first cell: they are one row.
+        whole = []
+        for r in rows:
+            if whole and not r[0] and len(r) == len(whole[-1]):
+                whole[-1] = [f'{a} {b}'.strip() if b else a for a, b in zip(whole[-1], r)]
+            else:
+                whole.append(r)
+        rows = whole
         if len(rows) < 2 or len(rows[0]) < 2:
             continue
         boxes.append(tab.bbox)

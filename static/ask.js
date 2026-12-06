@@ -605,14 +605,36 @@ const Ask = (() => {
         return true;
     }
 
+    // What Wikipedia said is kept for the visit, so that the same request is never sent twice: fewer requests, fewer pauses.
+    const said = new Map();
+    const keptFor = (url) => {
+        if (said.has(url)) return said.get(url);
+        try {
+            const x = sessionStorage.getItem(`wiki:${url}`);
+            return x ? JSON.parse(x) : null;
+        } catch {
+            return null;
+        }
+    };
     async function get(lang, params) {
         const url = `${HOSTS[lang]}/w/api.php?${new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', ...params })}`;
+        const kept = keptFor(url);
+        if (kept) return kept;
         const ask = () => fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000) });
         // A connection that drops once is worth one more try.
-        const r = await ask().catch(() => ask());
+        let r = await ask().catch(() => ask());
+        // Asked to pause, it waits a little and asks once more, and no more than that.
+        if (r.status === 429) {
+            await new Promise((done) => { setTimeout(done, 2000); });
+            r = await ask().catch(() => ask());
+        }
         if (r.status === 429) throw Object.assign(new Error('Wikipedia asks for a pause. Try again in a minute.'), { plain: true });
         if (!r.ok) throw Object.assign(new Error('Wikipedia could not answer. Try again.'), { plain: true });
-        return r.json();
+        const data = await r.json();
+        if (said.size > 300) said.clear();
+        said.set(url, data);
+        try { sessionStorage.setItem(`wiki:${url}`, JSON.stringify(data)); } catch { /* full, or not allowed: the visit's own copy is enough */ }
+        return data;
     }
 
     /**
@@ -1767,9 +1789,13 @@ const Ask = (() => {
         if (side && kin(side) !== side && !want.some((w) => ['step', 'barrier', 'limit', 'merit', 'feature', 'importance'].includes(w)) && kin(side) !== 'type') want.push(kin(side));
         // "Explain the accounting concepts" asks for the chapter that lists them ("The Nine Accounting Concepts"), which the books
         // put first, not for a wider one that also names them.
-        if ((side === 'types' || terms(asked.q).some((w) => kin(w) === 'type')) && merged[0] && /^notes-/.test(merged[0].book || '')) {
+        // A textbook sentence that names the kinds ("There are four basic types of planning: strategic, tactical, ...").
+        const kindsAsked = side === 'types' || terms(asked.q).some((w) => kin(w) === 'type');
+        const namer = (list) => (kindsAsked ? list.filter((x) => !x.item && length(x) <= 45 && /\b(?:types|kinds|levels|categories|forms) of [^.:]{2,40}:\s*\S/i.test(x.text) && coreOf(asked).every((w) => (x.terms || terms(x.text)).includes(w)))
+            .sort((a, b) => (b.judged || 0) - (a.judged || 0)).slice(0, 1) : []);
+        if (kindsAsked && merged[0] && /^notes-/.test(merged[0].book || '')) {
             const one = ranked.all.filter((x) => x.page.url === merged[0].url);
-            if (one.length >= 3) ranked.all = one;
+            if (one.length >= 3) ranked.all = [...namer(ranked.all.filter((x) => x.page.url !== merged[0].url)), ...one];
             // A chapter with a section for each kind is answered as a student would: each kind in its order, under its own
             // name, with its first lines.
             // A kind is named with the topic's own word ("Going Concern Concept"); "Meaning of ..." and "Tips to ..." are not kinds.
@@ -1801,8 +1827,14 @@ const Ask = (() => {
         const sections = new Set(headed.map((x) => `${x.page.url}|${x.section}`));
         if (headed.length >= 3) {
             for (const x of headed) [x.score, x.inHead] = [x.score + 6, true];
-            // One section, or a few, on just what was asked are the answer by themselves.
-            if (sections.size <= 3) ranked.all = headed;
+            // One section, or a few, on just what was asked are the answer by themselves; but when kinds are asked for, a
+            // textbook sentence that names them ("There are four basic types of planning: strategic, tactical, ...") opens them.
+            if (sections.size <= 3) {
+                const kinds = namer(ranked.all.filter((x) => !x.inHead));
+                const top = Math.max(...headed.map((y) => y.score));
+                for (const x of kinds) [x.score, x.inHead] = [top + 1, true];
+                ranked.all = [...kinds, ...headed];
+            }
             // Phases and steps are given all, in the order of the notes.
             if (sections.size <= 3 && want.includes('step')) {
                 const chosen = [...headed].sort((x, y) => (x.page.order || 0) - (y.page.order || 0) || x.place - y.place).map((x) => ({ ...x, section: sections.size > 1 ? x.section : '' }));
