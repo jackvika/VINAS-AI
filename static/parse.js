@@ -612,7 +612,7 @@ const Parse = (() => {
         t = t.replace(new RegExp(`^(${DO})(?:\\s*,\\s*${DO})*\\s+and\\s+(?=${DO}\\b)`, 'i'), '');
         // "Explain the term accountancy" asks what the term means, not for its features and importance.
         t = t.replace(/^(?:explain|describe|discuss|state|clarify|elaborate)\s+(?:the\s+)?(?:term|terms|word|expression)\s+(?!of\b)/i, 'define ');
-        // "For each component, state its purpose": what is asked of each is asked of the whole, and "its" points back.
+        // "For each of them, give ...": what is asked of each is asked of the whole, and "its" points back.
         t = t.replace(/^for (?:each|every) (?:of (?:them|these|the above)|one|component|item|type|kind|element|stage|step|part|feature|principle|function)s?\s*,?\s*/i, '');
         // "... and the Ind AS standard that governs it" names where the answer stands, not a topic of its own.
         t = t.replace(/\s*,?\s+(?:and|along with|with)\s+(?:the\s+)?(?:relevant\s+|applicable\s+)?(?:ind ?as|accounting standards?|standards?|sections?|provisions?|laws?|acts?)(?:\s+(?:standards?|number|no\.?))?\s+(?:that|which)\s+(?:governs?|appl(?:y|ies)\s+to|covers?|deals?\s+with|regulates?)\s+(?:it|them|each)\b/i, '');
@@ -920,6 +920,9 @@ const Parse = (() => {
         for (const sentence of text.split(/(?<=[?!।])\s*(?=\S)|(?<=[^\s.]{2}\.)\s+(?=\S)|\s*;\s*|(?<=\.)\s+(?=[A-Z("“])/)) {
             const t = sentence.trim().replace(/^[.,:;–-]+\s*/, '');
             if (!/\p{L}/u.test(t)) continue;
+            // "For each component, state its purpose" asks what each item of the list before does: an answer that takes the
+            // list item by item says it under each item, so it is not a part of its own.
+            if (out.length && /^for (?:each|every)\b[^,]{0,40},?\s+(?:\w+\s+){0,2}(?:its|their)\s+(?:purpose|meaning|role|function|use|uses|objective|significance|importance)\b/i.test(t)) continue;
             out.push(...t.split(new RegExp(`,?\\s+(?:and|also|then|&|further|besides)\\s*,?\\s+(?:also\\s+)?(?=${verb})|,\\s+(?=${verb})`, 'i')).map((x) => x.trim().replace(/[?.!।]+$/, '')).filter((x) => /\p{L}{2}/u.test(x)));
         }
         return out.filter((x, i) => i === out.length - 1 || !new RegExp(`^(?:(?:briefly|critically|also)\\s+)*${DO}$`, 'i').test(x));

@@ -907,7 +907,8 @@ const Ask = (() => {
                 const defines = t.some(([w], i) => verb.test(w) && ((i < 10 && t.slice(Math.max(0, i - 3), i).some((v) => v[1])) || t.slice(i + 1, i + 4).some((v) => v[1])));
                 const passing = !t.some((v, i) => v[1] && !/\([^)]*$/.test(x.text.split(/\s+/).slice(0, i + 1).join(' ')));
                 x.passing = passing;
-                x.judged += (label(x) ? 0.8 : 0) + (defines ? 0.4 : 0) - (apart(x) ? 0 : 0.4) - (LEANS.test(x.text) ? 0.4 : 0) - (says(x) ? 0 : 0.15) - (passing ? 0.3 : 0) + Math.min(0.2, 0.1 * (own.keywords || []).filter((w) => x.text.toLowerCase().includes(w.toLowerCase())).length);
+                // A sentence of a source the course trusts more weighs more (PRIORITY): the class notes, then the Indian books.
+                x.judged += (label(x) ? 0.8 : 0) + (defines ? 0.4 : 0) - (apart(x) ? 0 : 0.4) - (LEANS.test(x.text) ? 0.4 : 0) - (says(x) ? 0 : 0.15) - (passing ? 0.3 : 0) + Math.min(0.2, 0.1 * (own.keywords || []).filter((w) => x.text.toLowerCase().includes(w.toLowerCase())).length) + 1.5 * (priorityOf(x.page) - 1);
             }
             const sayers = some.filter((x) => says(x) && !x.passing);
             const best = (sayers.length ? sayers : some.filter(near)).sort((x, y) => y.judged - x.judged)[0];

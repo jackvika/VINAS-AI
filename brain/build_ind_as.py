@@ -111,6 +111,12 @@ def standard(code, name, path):
             section = head
             lines = lines[1:]
         t = clean(' '.join(lines))
+        # A heading run into its paragraph with the number between: "Purpose of financial statements 9 Financial statements are ...".
+        run = re.match(r'^([A-Z][A-Za-z,’\'/ -]{3,70}?)\s+\d{1,3}[A-Z]{0,2}\s+(?=[A-Z(])', t)
+        if run and not run.group(1).rstrip().endswith('.'):
+            if STOP.match(run.group(1)):
+                break
+            section, t = run.group(1).strip(), t[run.end():]
         if STOP.match(t) and len(t.split()) <= 8:
             break
         if not t or SKIP.match(t) or t.startswith('Indian Accounting Standard') or 'paragraphs set in bold type' in t or len(t.split()) < 3:
