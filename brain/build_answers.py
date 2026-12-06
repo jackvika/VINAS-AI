@@ -249,7 +249,7 @@ def build(src, folder):
                     text.append([section, 'p', p])
                 if not q or sum(len(t[2].split()) for t in text) < 25:
                     continue
-                title = re.sub(r'^Q\d+\.\s*', '', q).strip()
+                title = re.sub(r'^Q\d+\.\s*', '', q).strip().rstrip('.')
                 books[book].append({'chapter': unit, 'in': f'Unit {unit}: {UNITS[book][unit - 1]}', 'title': title, 'slug': f'answers-{book}-{unit}-{len(books[book]) + 1}', 'text': text})
                 got += 1
         print(f'{got:3d} answers  {f}')

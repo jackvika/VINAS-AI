@@ -230,7 +230,7 @@ const Parse = (() => {
 
     /** What one clause asks: for each aspect a question of its own. */
     function clause(c, last) {
-        let t = tidy(c).replace(/^(?:also|then|and|briefly|critically|in (?:detail|brief),?)\s+/i, '').replace(/\s+(?:in (?:detail|brief|short)|briefly|clearly|critically)$/i, '').replace(/^(explain|describe|discuss|define|state)\s+(?:clearly|briefly|in detail|the term|the terms)\s+/i, '$1 ');
+        let t = tidy(c).replace(/^(?:also|then|and|briefly|critically|in (?:detail|brief),?)\s+/i, '').replace(/\s+(?:in (?:detail|brief|short)|briefly|clearly|critically)$/i, '').replace(/^(?:explain|describe|discuss|state|clarify)\s+(?:the\s+)?(?:term|terms|word|expression)\s+/i, 'define ').replace(/^(explain|describe|discuss|define|state)\s+(?:clearly|briefly|in detail|the term|the terms)\s+/i, '$1 ');
         const its = /\b(?:its|their|the same|thereof)\b/i;
         // "How does it differ from planning?", "How planning differ from forecasting?"
         const differ = /^(?:how|in what way)\s+(?:(?:does|do|is|are|did|can)\s+)?(.{1,60}?)\s+(?:is\s+|are\s+)?(?:differs?|different|differentiated|distinguished)\s+(?:from|than|with)\s+(?:that of\s+)?(?:the\s+)?(.{2,80})$/i.exec(t)
@@ -610,6 +610,8 @@ const Parse = (() => {
         t = t.replace(new RegExp(`^(${DO})\\s+about\\s+`, 'i'), '$1 ').replace(/^(?:do|can) you (?:explain|describe|define)\s+/i, 'explain ').replace(/^(?:critical (?:analysis|evaluation|appraisal) of)\s+/i, 'evaluate ');
         // "Explain and describe the process"
         t = t.replace(new RegExp(`^(${DO})(?:\\s*,\\s*${DO})*\\s+and\\s+(?=${DO}\\b)`, 'i'), '');
+        // "Explain the term accountancy" asks what the term means, not for its features and importance.
+        t = t.replace(/^(?:explain|describe|discuss|state|clarify|elaborate)\s+(?:the\s+)?(?:term|terms|word|expression)\s+(?!of\b)/i, 'define ');
         out.verb = (new RegExp(`^(${DO}|what|why|how)\\b`, 'i').exec(t) || [''])[0].toLowerCase();
         const put = (list) => {
             for (const p of list) out.parts.push({ ...p, weight });

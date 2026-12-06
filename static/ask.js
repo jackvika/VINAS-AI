@@ -47,7 +47,8 @@ const Ask = (() => {
     }
 
     const words = (text) => text.match(/[\p{L}\p{M}\d]+(?:['’-][\p{L}\p{M}\d]+)*/gu) || [];
-    const terms = (text) => words(text.replace(/\b(non|pre|co|re|sub|inter|multi|over|under)[- ](?=\p{Ll})/giu, '$1')).flatMap((w) => w.split('-')).map((w) => w.toLowerCase()).filter((w) => w.length > 1 && !STOP.has(w)).map(stem);
+    // "Book-keeping" and "book keeping" are bookkeeping.
+    const terms = (text) => words(text.replace(/\b(non|pre|co|re|sub|inter|multi|over|under)[- ](?=\p{Ll})/giu, '$1').replace(/\b(book)[- ](?=keep)/giu, '$1')).flatMap((w) => w.split('-')).map((w) => w.toLowerCase()).filter((w) => w.length > 1 && !STOP.has(w)).map(stem);
 
     /** What a question asks for, and the topic to look up. */
     function understand(question) {
@@ -1087,12 +1088,14 @@ const Ask = (() => {
             const label = /^([^:.]{2,60}):\s/.exec(x.text);
             if (label) return speaks(core, label[1]) && terms(label[1]).filter((w) => !core.includes(w) && !PLAIN.has(w)).length <= (core.length > 1 ? 1 : 0);
             if ((LEANS.test(x.text) && !/^(?:in contrast|by contrast|on the other hand|unlike [^,]{3,40}),\s/i.test(x.text)) || /\bis (?:a|an|the) (?:region|field|area|topic|subject|branch|focus) of (?:intense |active |much )?(?:study|research|interest)\b/i.test(x.text)) return false;
-            const open = x.text.replace(/^(?:In [^,.]{3,40}|By contrast|On the other hand|Unlike [^,]{3,40}), /i, '').replace(/\s*\([^)]*\)/g, '');
+            const open = x.text.replace(/^(?:In [^,.]{3,40}|By contrast|On the other hand|Unlike [^,]{3,40}), /i, '').replace(/\s*\([^)]*\)/g, '').replace(/,\s*(?:also )?(?:known|called|referred to) as [^,]{2,40},/i, '');
             const at = open.search(verb);
             if (at < 2 || at > 110) return false;
             const before = terms(open.slice(0, at));
-            // The topic is what the sentence is about: "the assessment of the function of the heart is" is about an assessment.
-            return core.every((w) => before.includes(w)) && before.length <= core.length + 2 && (core.includes(before[0]) || PLAIN.has(before[0]));
+            // The topic is what the sentence is about: "the assessment of the function of the heart is" is about an assessment,
+            // and "an accounting degree is" about a degree: the last word before the verb is the topic's own.
+            const last = before[before.length - 1];
+            return core.every((w) => before.includes(w)) && before.length <= core.length + 2 && (core.includes(before[0]) || PLAIN.has(before[0])) && (core.includes(last) || PLAIN.has(last) || /^(?:according|defined|given|said)\b/i.test(open));
         }).map((x) => ({ x, v: (x.judged || 0) + (x.place === 0 ? 0.3 : 0) - (/^In (?!econom|management|business|marketing|finance|accounting|statistic|microecon|macroecon)\w+(?: \w+)?,/i.test(x.text) ? 0.3 : 0) + (/\b(?:is|are) (?:an?|the) |refers? to|means\b|:\s/.test(x.text) ? 0.2 : 0) })).sort((m, n) => n.v - m.v).map((m) => m.x);
     }
 
@@ -1403,6 +1406,11 @@ const Ask = (() => {
             const low = (t) => (/^[A-Z][a-z]/.test(t) && !/^(?:[A-Z][a-z]+ ){1,}[A-Z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
             out.push({ head: 'Conclusion', sub: '', chosen: [], cover: 1, wanted: 1, words: 0, note: `To conclude, this answer has covered the ${covered.slice(0, -1).map(low).join(', ')} and ${low(covered[covered.length - 1])}.${read_.topic ? ` Hence, these together give a full picture of ${String(read_.topic).replace(/^(?:the|an?)\s+/i, '')}.` : ''}` });
         }
+        // And it opens by saying what it will cover, in the order of its parts.
+        if (format === 'exam' && asks && covered.length > 1 && !out.some((p) => p.head === 'Introduction')) {
+            const low = (t) => (/^[A-Z][a-z]/.test(t) && !/^(?:[A-Z][a-z]+ ){1,}[A-Z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+            out.unshift({ head: 'Introduction', sub: '', chosen: [], cover: 1, wanted: 1, words: 0, note: `This question has ${['', '', 'two', 'three', 'four', 'five', 'six'][covered.length] || covered.length} parts. In this answer, we will discuss ${covered.slice(0, -1).map(low).join(', ')} and ${low(covered[covered.length - 1])}, one by one.` });
+        }
         const asked = { ...(first ? first.asked : understand(question)), kind: 'several', topics: [read_.topic || (first ? first.asked.topics[0] : question)] };
         if (!any) {
             const pool = [];
@@ -1675,7 +1683,8 @@ const Ask = (() => {
                 await judge({ kind: 'compare', q: `What is ${topic}?` }, ranked);
                 if (!ranked.all.length) continue;
                 const got = choose(ranked, Math.round(size * 0.4));
-                const says = books ? definition(coreOf({ topics: [topic], q: topic }), ranked.all) : null;
+                // What the course's own books say a side is comes before what an encyclopedia says.
+                const says = books ? definition(coreOf({ topics: [topic], q: topic }), ranked.all.filter((x) => x.page.from)) || definition(coreOf({ topics: [topic], q: topic }), ranked.all) : null;
                 if (says) got.chosen = [{ ...says, section: '' }, ...got.chosen.filter((x) => x.text !== says.text)];
                 // When the course's own books say what a side is, an encyclopedia page that only shares its name ("Salé", a city) stays out.
                 if (says && says.page.from && got.chosen.filter((x) => x.page.from).length >= 2) got.chosen = got.chosen.filter((x) => x.page.from);
@@ -1689,7 +1698,7 @@ const Ask = (() => {
             }
             if (parts.length > 1 && lang !== 'hi') {
                 const [one, two] = asked.topics.map((t) => coreOf({ topics: [t], q: t }));
-                const more = typeof Book === 'object' ? await Book.find(`difference between ${asked.topics[0]} and ${asked.topics[1]}`, 2, 0.3, books) : [];
+                const more = typeof Book === 'object' ? await Book.find(`difference between ${asked.topics[0]} and ${asked.topics[1]}`, 4, 0.3, books) : [];
                 const all = [...rest, ...more.flatMap((p) => read({ ...p, order: 0 }).map((x) => ({ ...x, page: p, terms: terms(x.text) })))];
                 const taken = new Set(parts.flatMap((p) => p.chosen.map((x) => x.text)));
                 const apart = one.filter((w) => !two.includes(w)).length && two.filter((w) => !one.includes(w)).length;

@@ -28,7 +28,7 @@ const Book = (() => {
         return w.length > 4 ? w.replace(/e$/, '') : w;
     }
 
-    const terms = (t) => (t.toLowerCase().replace(/\b(non|pre|co|re|sub|inter|multi|over|under)[- ](?=\p{Ll})/gu, '$1').match(/[\p{L}\p{N}]+/gu) || []).filter((w) => w.length > 1 && !STOP.has(w)).map(stem);
+    const terms = (t) => (t.toLowerCase().replace(/\b(non|pre|co|re|sub|inter|multi|over|under)[- ](?=\p{Ll})/gu, '$1').replace(/\bbook[- ](?=keep)/gu, 'book').match(/[\p{L}\p{N}]+/gu) || []).filter((w) => w.length > 1 && !STOP.has(w)).map(stem);
 
     /** Takes a book apart into passages of about a hundred words, each with its titles. */
     function take(book) {
