@@ -1421,7 +1421,8 @@ const Ask = (() => {
                 if (!chosen.length) continue;
                 const same = (t) => terms(t).join(' ') === terms(part.topic || '').join(' ') || terms(t).join(' ') === terms(part.head).join(' ');
                 const sub_ = p.head === 'Conclusion' || p.head === 'Introduction' ? '' : (p.sub || '').replace(/^\d+\.\s*/, '') || (got.asked.kind === 'compare' ? p.head : '');
-                const sub = same(sub_.replace(/^More about /, '')) ? '' : sub_;
+                // A book's "Introduction" or "Overview" is no heading in the middle of an answer.
+                const sub = same(sub_.replace(/^More about /, '')) || /^(?:introduction|overview|summary|background)$/i.test(sub_.trim()) ? '' : sub_;
                 out.push({ ...p, note: '', tail: p.head === 'Introduction' ? '' : p.tail || '', head: p.head === 'Conclusion' ? 'Conclusion' : opened ? '' : name, sub: p.head === 'Conclusion' ? '' : sub, chosen, words: chosen.reduce((n, x) => n + length(x), 0) });
                 opened = true;
             }
@@ -1432,6 +1433,23 @@ const Ask = (() => {
                 const shown = new Set(out.flatMap((p) => p.chosen.map((x) => x.text)));
                 const eg = examplesOf(part.topic, pool, shown);
                 if (eg.length) out.push({ head: '', sub: 'Example', chosen: eg, words: eg.reduce((v, x) => v + length(x), 0), cover: 1, wanted: 1 });
+            }
+            // A role is played through the topic's elements ("directing turns plans into performance through supervision,
+            // leadership, motivation and communication"): a line on each, where the topic has such a list, and an example when the
+            // answer has none yet.
+            if (opened && part.facet === 'role' && lang !== 'hi') {
+                const entry = ITEMS.find(([pattern]) => pattern.test(`elements of ${part.topic}`));
+                if (entry && entry[2].length <= 6 && readerReady()) {
+                    const items = await byItem(understand(`What are the elements of ${part.topic}`), lang, Math.round(share * 0.5), books, pool);
+                    const shown = new Set(out.flatMap((p) => p.chosen.map((x) => x.text)));
+                    const each = (items || []).filter((p) => p.head).map((p) => p.chosen.find((x) => !shown.has(x.text))).filter(Boolean).map((x) => ({ ...x, section: '' }));
+                    if (each.length >= 2) out.push({ head: '', sub: `How ${part.topic} does it`, chosen: each, words: each.reduce((v, x) => v + length(x), 0), cover: 1, wanted: 1 });
+                }
+                const shown = new Set(out.flatMap((p) => p.chosen.map((x) => x.text)));
+                if (![...shown].some((t) => /\b(?:for example|for instance|e\.g\.)|^example\s*:/i.test(t))) {
+                    const eg = examplesOf(part.topic, pool, shown).slice(0, 1);
+                    if (eg.length) out.push({ head: '', sub: 'Example', chosen: eg, words: eg.reduce((v, x) => v + length(x), 0), cover: 1, wanted: 1 });
+                }
             }
         }
         // The conclusion of a statement is the end of its answer.
@@ -1524,7 +1542,7 @@ const Ask = (() => {
     /** Sentences that give an example of a topic, from what was read for it. */
     function examplesOf(topic, pool, shown) {
         const core = coreOf({ topics: [topic], q: topic });
-        const EX = /\b(?:for example|for instance|e\.g\.)/i;
+        const EX = /\b(?:for example|for instance|e\.g\.)|^example\s*:/i;
         const out = [];
         for (const x of pool) {
             if (out.length >= 2 || x.item || shown.has(x.text) || !EX.test(x.text) || length(x) < 10 || length(x) > 55 || /\?/.test(x.text) || LEANS.test(x.text)) continue;
@@ -2299,8 +2317,9 @@ const Ask = (() => {
                 if (section !== s.section + s.page.url) {
                     section = s.section + s.page.url;
                     home = null;
-                    // A sentence that begins with its own heading ("Division of work - ...") needs no heading above it.
-                    if (s.section && !titled(s.text, s.section)) {
+                    // A sentence that begins with its own heading ("Division of work - ...") needs no heading above it, and a
+                    // section a book calls "Introduction" or "Overview" says nothing in the middle of an answer.
+                    if (s.section && !titled(s.text, s.section) && !/^(?:introduction|overview|summary|background|conclusion)$/i.test(s.section.trim())) {
                         body.append(el('h4', Ask.british(s.section)));
                         lines.push('', `### ${Ask.british(s.section)}`, '');
                     }
