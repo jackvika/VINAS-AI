@@ -34,13 +34,17 @@ IKS = {'code': 'MDE101', 'title': 'Indian Knowledge System', 'group': 'Semester 
     'Vedangas', 'Vastu shastra', 'Indian temple architecture', 'Indian town planning', 'Indian philosophy']}]}
 # The site owner's own Semester 1 notes come first where they cover the subject (brain/build_notes.py).
 BOOKS = [
-    (r'environment(?:al)? science|constitution|knowledge system|health|yoga|sports|english|language|media literacy|geo politics', []),
+    (r'english|language|media literacy', ['writing-guide']),
+    (r'environment(?:al)? science|constitution|knowledge system|health|yoga|sports|geo politics', []),
     (r'marketing|consumer|retail|sales|brand|advertis|media', ['principles-marketing', 'introduction-business']),
     (r'econom', ['notes-economics', 'principles-economics-3e', 'introduction-business']),
-    (r'legal|\blaw', ['notes-business-law', 'business-law-i-essentials-2e', 'business-ethics', 'introduction-business']),
+    (r'legal|\blaw', ['notes-business-law', 'business-law-i-essentials-2e', 'business-ethics', 'introduction-intellectual-property', 'introduction-business']),
     (r'ethic|governance|sustainab', ['business-ethics', 'introduction-business', 'principles-management', 'principles-finance-2e']),
     (r'entrepreneur|startup|design thinking|family business', ['entrepreneurship', 'introduction-business']),
-    (r'statistic|research|analytics|decision models|visuali', ['introductory-business-statistics-2e', 'introduction-business']),
+    (r'data analytics|visuali', ['principles-data-science', 'introductory-business-statistics-2e', 'introduction-business']),
+    (r'statistic|research|analytics|decision models', ['introductory-business-statistics-2e', 'introduction-business']),
+    (r'information system|\bmis\b|emerging technolog|enterprise system', ['foundations-information-systems', 'principles-management', 'introduction-business']),
+    (r'human behaviour|behaviour and organi', ['organizational-behavior', 'psychology-2e', 'principles-management', 'introduction-business']),
     (r'human|behavio|hrd|hrm|\bhr\b|training|negotiat|team|compensation|coaching|talent|employee|organizational development|performance', ['organizational-behavior', 'principles-management', 'introduction-business']),
     (r'business environment', ['notes-economics', 'principles-economics-3e', 'introduction-business', 'principles-management', 'business-ethics']),
     (r'international financial', ['principles-finance-2e', 'introduction-business', 'principles-economics-3e']),
@@ -50,7 +54,7 @@ BOOKS = [
     (r'account', ['notes-accounting', 'principles-financial-accounting', 'accounting-principles', 'introduction-business']),
     (r'financ|tax|bank|invest|valuation|derivative', ['principles-finance-2e', 'introduction-business', 'principles-financial-accounting', 'principles-economics-3e']),
     (r'project', ['project-management', 'principles-management', 'introduction-business']),
-    (r'communication', ['notes-communication', 'organizational-behavior', 'principles-management', 'introduction-business']),
+    (r'communication', ['notes-communication', 'writing-guide', 'organizational-behavior', 'principles-management', 'introduction-business']),
     (r'principles (?:and practices? )?of management', ['notes-management', 'principles-management', 'introduction-business', 'organizational-behavior']),
     (r'', ['principles-management', 'introduction-business', 'organizational-behavior']),
 ]

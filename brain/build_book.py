@@ -28,6 +28,10 @@ BOOKS = [
     ('business-ethics', 'd64573e2807a1e7ba5d7dec8c36cd815a942b5c7', 'business-ethics', 'Business Ethics'),
     ('entrepreneurship', '9c7af23de65620b26586fd12249b3838282f555a', 'entrepreneurship', 'Entrepreneurship'),
     ('introductory-statistics-bundle', '77ae6260c6dc0903baf7a6dc748feb69f8a85122', 'introductory-business-statistics-2e', 'Introductory Business Statistics 2e'),
+    # These two moved to CC BY-NC-SA in March 2026; each is taken from the commit just before that change.
+    ('writing-guide', 'a6c95528390e3a2936f5bf87c49ac1a4995a0a6e', 'writing-guide', 'Writing Guide with Handbook'),
+    ('psychology', 'e061043bf2f9e86ace51c4e8dc9555160f60a99d', 'psychology-2e', 'Psychology 2e'),
+    ('introduction-intellectual-property', 'be76c2d982080df077b6f7f7f784d0bbbc37ee8b', 'introduction-intellectual-property', 'Introduction to Intellectual Property'),
 ]
 # These have been non-commercial all along, so they may be here only as long as the site is free and earns nothing.
 FREE_SITE = [
@@ -35,6 +39,9 @@ FREE_SITE = [
     ('principles-accounting-bundle', '2165bf6454c0279c1284e19ac7febc101f7956ad', 'principles-managerial-accounting', 'Principles of Accounting 2: Managerial Accounting'),
     ('principles-finance', 'e3e5135ae36e21282d7afb4cccd5ce09f421d830', 'principles-finance-2e', 'Principles of Finance 2e'),
     ('business-law', '0502c9f293fdb7745b76c4d7855d49acdaf8098b', 'business-law-i-essentials-2e', 'Business Law I Essentials 2e'),
+    # Added on 6 December 2026, each at its last commit before 23 April 2026, for subjects that had no book of their own.
+    ('foundations-information-systems', '7852cc8593eb61fd144c1b027d76298ceebf2131', 'foundations-information-systems', 'Foundations of Information Systems'),
+    ('principles-data-science', '3b47e4523d05d45f7e4b9c0a8a141e07e35637e2', 'principles-data-science', 'Principles of Data Science'),
 ]
 C = '{http://cnx.rice.edu/cnxml}'
 COL = '{http://cnx.rice.edu/collxml}'

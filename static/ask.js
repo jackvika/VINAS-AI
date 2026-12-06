@@ -615,6 +615,32 @@ const Ask = (() => {
         return r.json();
     }
 
+    /**
+     * Pages of Wikibooks (open textbooks written by volunteers, CC BY-SA 4.0) on a topic: asked only when Wikipedia cannot be
+     * reached. A chapter there is named "Book/Chapter"; the chapter's name is its title here.
+     */
+    async function wikibooks(query) {
+        const base = 'https://en.wikibooks.org';
+        const ask = async (params) => {
+            const r = await fetch(`${base}/w/api.php?${new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', ...params })}`, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(15000) });
+            return r.ok ? r.json() : null;
+        };
+        try {
+            const found = await ask({ action: 'query', list: 'search', srsearch: query.slice(0, 200), srlimit: '3', srnamespace: '0', srprop: '' });
+            const hits = (found && found.query && Array.isArray(found.query.search) ? found.query.search : []).filter((x) => x && Number.isInteger(x.pageid)).slice(0, 2);
+            const out = [];
+            for (const h of hits) {
+                const d = await ask({ action: 'query', prop: 'extracts', explaintext: '1', exsectionformat: 'wiki', pageids: String(h.pageid) });
+                const p = d && d.query && Array.isArray(d.query.pages) ? d.query.pages[0] : null;
+                if (!p || typeof p.extract !== 'string' || p.extract.length < 400) continue;
+                out.push({ title: String(p.title).split('/').pop(), text: p.extract.slice(0, 60000), url: `${base}/wiki/${encodeURIComponent(String(p.title).replace(/ /g, '_'))}`, from: 'Wikibooks', licence: 'CC BY-SA 4.0', order: out.length });
+            }
+            return out;
+        } catch {
+            return [];
+        }
+    }
+
     async function search(lang, query, n) {
         const found = await get(lang, { action: 'query', list: 'search', srsearch: query.slice(0, 250), srlimit: String(n), srprop: '' });
         return (found && found.query && Array.isArray(found.query.search) ? found.query.search : []).filter((x) => x && Number.isInteger(x.pageid) && typeof x.title === 'string');
@@ -1644,11 +1670,22 @@ const Ask = (() => {
         const notes = book.filter((p) => /^notes-/.test(p.book) && p.chance >= 0.9);
         if (booksOnly && !book.length) return { asked, parts: [] };
         const searches = [];
-        if (!booksOnly) for (const q of queries) searches.push(await search(lang, q, 5));
-        if (!booksOnly && !searches.some((x) => x.length) && !book.length) return { asked, parts: [] };
-        let titles = booksOnly ? [] : pickTitles(searches, asked);
-        if (!booksOnly) titles = await sortTitles(lang, titles, asked);
-        if (!booksOnly && topical && lang !== 'hi' && ['explain', 'list'].includes(asked.kind)) {
+        // When Wikipedia cannot be reached, Wikibooks stands in for it, beside the books.
+        let down = null;
+        if (!booksOnly) {
+            try {
+                for (const q of queries) searches.push(await search(lang, q, 5));
+            } catch (error) {
+                down = error;
+            }
+        }
+        const spare = down && lang === 'en' ? await wikibooks(asked.topics[0] || asked.q) : [];
+        if (down && !spare.length && !book.length) throw down;
+        const skip = booksOnly || Boolean(down);
+        if (!skip && !searches.some((x) => x.length) && !book.length) return { asked, parts: [] };
+        let titles = skip ? [] : pickTitles(searches, asked);
+        if (!skip) titles = await sortTitles(lang, titles, asked);
+        if (!skip && topical && lang !== 'hi' && ['explain', 'list'].includes(asked.kind)) {
             // The article on the thing itself comes before one on a part of it.
             const core = coreOf(asked);
             const own = titles.findIndex((x) => { const t = [...new Set(terms(x.title.replace(/\(.*?\)/g, '')))]; return t.length === core.length && t.every((w) => core.includes(w)); });
@@ -1658,7 +1695,7 @@ const Ask = (() => {
                 if (found) titles.unshift({ pageid: found.pageid, title: found.title, points: 1 });
             }
         }
-        let merged = booksOnly ? [] : await articles(lang, titles, 3);
+        let merged = booksOnly ? [] : down ? spare : await articles(lang, titles, 3);
         if (booksOnly) {
             const wide = about && aspect !== 'types' && !notes.length ? book.filter((x) => !narrow(x, about, asked.q)) : book;
             merged = (wide.length ? wide : book).map((p, order) => ({ ...p, order }));
@@ -2118,7 +2155,8 @@ const Ask = (() => {
                 body.append(made);
                 lines.push(part.note, '');
             }
-            if (part.sub && !(part.chosen[0] && titled(part.chosen[0].text, part.sub))) {
+            // A numbered point keeps its heading, also when its first sentence opens with the same name.
+            if (part.sub && (/^\d+\./.test(part.sub) || !(part.chosen[0] && titled(part.chosen[0].text, part.sub)))) {
                 body.append(el('h4', Ask.british(part.sub)));
                 lines.push(`### ${Ask.british(part.sub)}`, '');
             }
