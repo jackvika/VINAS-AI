@@ -294,9 +294,9 @@ const Ask = (() => {
     /**
      * How far a source is trusted, when two say about as much: the model answers of the class notes first, then the class
      * notes, then the Indian e-PG Pathshala books written for these courses, then the other textbooks, then Wikipedia, and
-     * Wikibooks last.
+     * Wikibooks last. The Indian Accounting Standards stand with the e-PG Pathshala books.
      */
-    const PRIORITY = [[/^notes-answers-/, 1.25], [/^notes-/, 1.2], [/^epg-/, 1.1], [/./, 1.05]];
+    const PRIORITY = [[/^notes-answers-/, 1.25], [/^notes-/, 1.2], [/^(?:epg-|ind-as$)/, 1.1], [/./, 1.05]];
     const priorityOf = (page) => (page.book ? PRIORITY.find(([p]) => p.test(page.book))[1] : /wikibooks\.org/.test(page.url || '') ? 0.92 : 1);
 
     /** Scores every line against the question: BM25, with bonuses for the section, the place and the kind of answer. */
@@ -730,6 +730,14 @@ const Ask = (() => {
             ['Leading', 'leading motivating guiding leadership', '', 'leadership', { aliases: ['directing', 'leadership', 'direction'], keywords: ['motivat', 'communicat', 'guid', 'influence', 'supervis', 'inspire'], blocked: ['leading (?:company|companies|brand|cause|producer|firms?)'] }],
             ['Controlling', 'controlling control standards performance', '', '', { aliases: ['control'], keywords: ['standards', 'measure', 'compare', 'deviation', 'corrective', 'performance', 'feedback'], blocked: ['birth control', 'price control', 'rent control', 'quality control', 'statistical'] }],
         ], { related: ['levels of management', 'managerial roles', 'managerial skills'], facet_blocked: { functions: ['fourteen principles', '14 principles'] } }],
+        // A complete set of financial statements, as Ind AS 1 (paragraph 10) and section 2(40) of the Companies Act, 2013 name it.
+        [/\b(?:components?|elements?|parts?|types?|kinds?|contents?) of (?:the |a )?(?:complete set of )?financial statements?\b|\bcomplete set of financial statements\b|\bfinancial statements? (?:components|comprises?|include)\b/i, 'financial statements', [
+            ['Balance sheet', 'balance sheet financial position assets liabilities', 'Balance sheet', 'balance', { aliases: ['balance sheet', 'statement of financial position'], keywords: ['assets', 'liabilities', 'equity', 'financial position', 'end of the period', 'current', 'non-current'] }],
+            ['Statement of profit and loss', 'statement profit loss income expenses', 'Income statement', 'profit loss', { aliases: ['statement of profit and loss', 'profit and loss account', 'income statement', 'profit or loss'], keywords: ['income', 'expenses', 'profit', 'loss', 'other comprehensive income', 'revenue', 'period'] }],
+            ['Statement of changes in equity', 'statement changes equity owners', 'Statement of changes in equity', 'equity', { aliases: ['statement of changes in equity', 'changes in equity'], keywords: ['equity', 'owners', 'dividends', 'total comprehensive income', 'reserves', 'retained earnings'] }],
+            ['Statement of cash flows', 'statement cash flows operating investing financing', 'Cash flow statement', 'cash', { aliases: ['statement of cash flows', 'cash flow statement', 'cash flows'], keywords: ['cash', 'cash equivalents', 'operating', 'investing', 'financing'] }],
+            ['Notes to financial statements', 'notes accounting policies explanatory information', '', 'notes', { aliases: ['notes', 'notes to accounts', 'notes to the financial statements', 'accounting policies'], keywords: ['accounting policies', 'material accounting policy', 'explanatory', 'disclosure', 'additional information', 'basis of preparation'] }],
+        ], { article: 'Financial statement', related: ['Schedule III', 'accounting standards', 'financial statement analysis'], facet_blocked: {} }],
         // The types of plans by the level that makes them, as the textbooks give them, and the plan for what may go wrong.
         [/\b(?:types?|kinds?|levels?|classification) of (?:plans?|planning)\b|\b(?:planning|plan) types\b/i, 'planning', [
             ['Strategic plans', 'strategic planning plans long-term top management', 'Strategic planning', 'strategic', { aliases: ['strategic planning', 'strategic plan', 'strategic plans'], keywords: ['long-term', 'long-range', 'top management', 'top managers', 'mission', 'whole organization', 'overall', 'direction', 'years'], blocked: ['strategic management consult'] }],
