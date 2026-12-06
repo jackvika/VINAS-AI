@@ -942,7 +942,8 @@ const Ask = (() => {
                 open.forEach((x, i) => { x.does = Math.max(does[i], 0.8 * x.raw) + (says(x) ? 0.2 : 0) + (label(x) && keyed(x) ? 0.3 : 0) + Math.min(0.3, 0.1 * (own.keywords || []).filter((w) => x.text.toLowerCase().includes(w.toLowerCase())).length); });
                 for (const x of open.filter((y) => y.does > 0.4).sort((m, n) => n.does - m.does)) {
                     if (total > share * 0.8) break;
-                    if (chosen.includes(x) || chosen.some((c) => alike(c, x) > 0.6)) continue;
+                    // One sentence that names the item ("Motivation: ...") is enough; a second definition only repeats it.
+                    if (chosen.includes(x) || chosen.some((c) => alike(c, x) > 0.6) || (label(x) && chosen.some(label))) continue;
                     follow(x, share * 1.1, true);
                 }
             }
@@ -1298,7 +1299,8 @@ const Ask = (() => {
 
     // Words without one of which a sentence does not speak of the limitations, or the advantages, of a thing.
     const FACET_SAYS = {
-        limitations: /\b(?:limit|disadvantag|drawback|demerit|problem|difficult|weakness|criticis|cannot|can ?not|fails?\b|failure|costly|expensive|time[- ]consuming|rigid|resist|conflict|lacks?\b|too much|excessive|delay)/i,
+        // Not "fail" or "lack": "a plan may fail if employees lack motivation" is why the thing is needed, not what is wrong with it.
+        limitations: /\b(?:limit|disadvantag|drawback|demerit|problem|difficult|weakness|criticis|cannot|can ?not|costly|expensive|time[- ]consuming|rigid|resist|conflict|too much|excessive|delay)/i,
         advantages: /\b(?:advantag|benefit|merit|importan|significan|helps?\b|enables?|improv|essential|ensures?|increas|better|effective|facilitat|motivat|achiev)/i,
     };
     const HEADS = { features: ['characteristics', 'Characteristics'], types: ['types', 'Types'], importance: ['importance', 'Importance'], objectives: ['objectives', 'Objectives'], principles: ['principles', 'Principles'], functions: ['functions', 'Functions'], advantages: ['advantages', 'Advantages'], limitations: ['disadvantages', 'Limitations'], factors: ['factors', 'Factors'], scope: ['scope', 'Scope'], effects: ['effects', 'Effects'] };
@@ -1317,6 +1319,8 @@ const Ask = (() => {
             if (p.whole || p.list || p.facet === 'short-note') Object.assign(one, { q: `Explain ${t.replace(/^(\p{Lu}[\p{L}]+)'s ((?:14 )?principles of .+)$/u, 'the $2 by $1')}`, head: name(t), whole: Boolean(p.whole) });
             else if (p.facet === 'comparison') Object.assign(one, { q: `Difference between ${p.sides[0]} and ${p.sides[1]}`, head: `Difference between ${p.sides[0]} and ${p.sides[1]}`, compare: true });
             else if (p.facet === 'relationship') Object.assign(one, { q: `Explain the relationship between ${t}`, head: `Relationship between ${t}` });
+            // "its role in converting static plans into dynamic human performance": how the topic does that one thing.
+            else if (p.facet === 'role') Object.assign(one, p.within ? { q: `How does ${t} help in ${p.within}?`, head: `Role of ${t} in ${p.within}`, gap: `role of ${t} in ${p.within}` } : { q: `Explain the role of ${t}`, head: `Role of ${t}` });
             else if (p.facet === 'definition') Object.assign(one, { q: `What is ${t}`, head: `Meaning of ${t}`, defines: true });
             else if (p.facet === 'relevance') Object.assign(one, { q: `Are ${t} still relevant and practical today? Criticism and modern relevance of ${t}`, head: `Relevance of ${t} today`, gap: `relevance of ${t} today` });
             else if (p.facet === 'process') Object.assign(one, { q: /^(?:process|procedure)$/.test(p.word || '') ? `Explain the ${p.word} of ${t}` : /^stages?$/.test(p.word || '') ? `What are the stages of ${t}` : `What are the steps in ${/process$/i.test(t) ? `the ${t}` : t}`, head: `Process of ${t.replace(/\s+process$/i, '')}`, aspect: 'process' });
@@ -1434,7 +1438,8 @@ const Ask = (() => {
         const ends = out.filter((p) => p.head === 'Conclusion');
         out.splice(0, out.length, ...out.filter((p) => p.head !== 'Conclusion'), ...ends);
         // An exam answer ends with a conclusion: where no source sentence closes it, one line names what was covered.
-        const covered = out.filter((p) => p.head && p.head !== 'Conclusion').map((p) => p.head.replace(/^\d+\.\s*/, '')).filter((h) => words(h).length <= 8);
+        // A long heading ("Role of directing in converting static plans ... into dynamic human performance") is named short.
+        const covered = out.filter((p) => p.head && p.head !== 'Conclusion').map((p) => p.head.replace(/^\d+\.\s*/, '')).map((h) => (words(h).length > 8 ? h.replace(/\s+in\s+.*$/i, '') : h)).filter((h) => words(h).length <= 8);
         if (format === 'exam' && asks && !ends.length && covered.length > 1) {
             const low = (t) => (/^[A-Z][a-z]/.test(t) && !/^(?:[A-Z][a-z]+ ){1,}[A-Z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
             out.push({ head: 'Conclusion', sub: '', chosen: [], cover: 1, wanted: 1, words: 0, note: `To conclude, this answer has covered the ${covered.slice(0, -1).map(low).join(', ')} and ${low(covered[covered.length - 1])}.${read_.topic ? ` Hence, these together give a full picture of ${String(read_.topic).replace(/^(?:the|an?)\s+/i, '')}.` : ''}` });
@@ -2094,7 +2099,7 @@ const Ask = (() => {
     }
 
     // What the site says itself is always told apart from what it quotes.
-    const FACETS = [['definition', 'definition'], ['features', 'features'], ['scope', 'scope'], ['importance', 'importance'], ['objectives', 'objectives'], ['types', 'types'], ['process', 'process'], ['principles', 'principles'], ['functions', 'functions'], ['advantages', 'advantages'], ['limitations', 'limitations'], ['factors', 'factors'], ['effects', 'effects'], ['comparison', 'comparison'], ['relationship', 'relationship'], ['relevance', 'relevance today'], ['short-note', 'short note'], ['statement', 'claim'], ['statement-conclusion', 'conclusion']];
+    const FACETS = [['definition', 'definition'], ['features', 'features'], ['scope', 'scope'], ['importance', 'importance'], ['objectives', 'objectives'], ['types', 'types'], ['process', 'process'], ['principles', 'principles'], ['functions', 'functions'], ['advantages', 'advantages'], ['limitations', 'limitations'], ['factors', 'factors'], ['effects', 'effects'], ['comparison', 'comparison'], ['relationship', 'relationship'], ['role', 'role'], ['relevance', 'relevance today'], ['short-note', 'short note'], ['statement', 'claim'], ['statement-conclusion', 'conclusion']];
     const facetName = (f) => (FACETS.find((x) => x[0] === f) || [f, f])[1];
     const press = (text, className, act) => {
         const node = el('button', text);

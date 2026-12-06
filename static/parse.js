@@ -651,6 +651,10 @@ const Parse = (() => {
         const body = what ? (/\b(?:concept|meaning|definition)\b.*\band\b/i.test(what[1].slice(0, 40)) ? what[1] : asks) : tidy(t.replace(new RegExp(`^(?:${ABOUT})\\s+`, 'i'), '').replace(/^(?:me |about |on )/i, ''));
         const rest = tidy(body).replace(/^(?:the|an?)\s+/i, '').replace(/[?.!,;:]+$/, '');
         const single = (x) => (what ? [{ ...x, facet: 'definition' }] : whole(x));
+        // "its role in converting static plans into human performance": the role in that one thing is a part of its own, not
+        // the functions of the topic.
+        const roleIn = /^(?:its|their|the)\s+(?:role|contribution|part)\s+in\s+(.{6,100})$/i.exec(rest);
+        if (roleIn && state.last) return put([{ topic: state.last, known: state.lastKnown, again: true, facet: 'role', within: roleIn[1].replace(/[?.!,;:]+$/, '') }]);
         // "some other characteristics of it", "its importance and limitations"
         const its = new RegExp(`^(?:its|their|his)\\s+(${FLIST})(?:\\s+(?:of|in|for|to|involved).*)?$`, 'i').exec(rest) || (state.last && new RegExp(`^(${FLIST})(?:\\s+(?:of|involved in|in|for)\\s+(?:it|this|them|the same))?$`, 'i').exec(rest));
         if (its && state.last && facetsOf(its[1]).every(Boolean)) return put(pieces2(its[1]).map((w) => ({ topic: state.last, known: state.lastKnown, again: true, facet: facetOf(w), word: wordOf(w) })));
@@ -963,10 +967,10 @@ const Parse = (() => {
         });
         const build = (r) => {
             let parts = [];
-            // "Explain directing. Discuss its meaning, functions, advantages and limitations": where the question names what it
-            // wants of a topic, the usual features and importance of the bare "Explain directing" are not asked as well; what it
-            // is still opens the answer.
-            const named = new Set(r.parts.filter((p) => !p.whole).map((p) => norm(p.topic)));
+            // "Explain directing. Discuss its meaning, functions, advantages and limitations": where the question itself lays out
+            // what it wants of a topic, its meaning among them, the usual features and importance of the bare "Explain directing"
+            // are not asked as well. "Explain cost plus pricing. What are its benefits?" still wants them.
+            const named = new Set(r.parts.filter((p) => !p.whole && p.facet === 'definition').map((p) => norm(p.topic)));
             const kept = r.parts.filter((p) => !(p.whole && p.facet !== 'definition' && named.has(norm(p.topic))));
             for (const p of kept) if (!parts.some((x) => x.facet === p.facet && norm(x.topic) === norm(p.topic))) parts.push(p);
             if (r.hows.includes('evaluate') && parts.length && !parts.some((p) => p.facet === 'comparison' || p.claim)) {
@@ -1009,7 +1013,7 @@ const Parse = (() => {
         if (first.parts.some((p) => p.whole)) confidence -= 0.05;
         if (r.senses.length) confidence -= 0.15;
         if (r.free) confidence -= 0.1;
-        const tidyParts = (list) => list.map((p) => ({ topic: p.topic, facet: p.facet, weight: p.weight || 1, ...(p.word ? { word: p.word } : {}), ...(p.must ? { ask: p.ask, must: p.must } : {}), ...(p.sides ? { sides: p.sides } : {}), ...(p.whole ? { whole: true } : {}), ...(bank.natural[p.topic] === p.facet ? { list: true } : {}), known: Boolean(p.known) }));
+        const tidyParts = (list) => list.map((p) => ({ topic: p.topic, facet: p.facet, weight: p.weight || 1, ...(p.word ? { word: p.word } : {}), ...(p.must ? { ask: p.ask, must: p.must } : {}), ...(p.sides ? { sides: p.sides } : {}), ...(p.within ? { within: p.within } : {}), ...(p.whole ? { whole: true } : {}), ...(bank.natural[p.topic] === p.facet ? { list: true } : {}), known: Boolean(p.known) }));
         const marks = r.frame.marks;
         const alternatives = [];
         if (reads[1]) {
