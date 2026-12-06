@@ -320,7 +320,7 @@ const Parse = (() => {
 
     // Whether something still holds today, in so many words.
     const RELEVANT = /\b(?:evaluate|examine|discuss|assess|analy[sz]e|comment(?: on)?|explain|state)?\s*(?:whether|how far|to what extent|if)\s+(.{1,60}?)\s+(?:is|are|remain|remains|continue to be|can still be)\s+(?:still\s+)?(?:practical|relevant|applicable|valid|useful|in use|followed|practised|practiced)\b|\b(?:relevance|applicability|validity|usefulness)\s+(?:of\s+(.{2,60}?)\s+)?(?:today|now|in (?:the )?(?:modern|present|today['’]?s|current|contemporary)\b)|\bin (?:today['’]?s|modern|present[- ]day|contemporary) (?:workplaces?|organi[sz]ations?|business|times|world|context)\b.*\b(?:practical|relevant|applicable|valid)\b/i;
-    const ADJ = '(?:(?:any|the|its|their|all|main|major|key|chief|basic|important|salient|distinct|distinctive|distinguishing|various|different|several|many|some|other|essential|fundamental|principal|general|common|primary|specific|modern|internal|external|two|three|four|five|six|seven|eight|ten|\\d{1,2}|good)\\s+)*';
+    const ADJ = '(?:(?:any|the|its|their|all|main|major|key|chief|basic|important|salient|distinct|distinctive|distinguishing|various|different|several|many|some|other|essential|fundamental|principal|general|common|primary|specific|modern|internal|external|two|three|four|five|six|seven|eight|ten|\\d{1,2}|good|hierarchical|broad|successive)\\s+)*';
     const FACET = [
         ['definition', 'meanings?|definitions?|concepts?'], ['features', 'features?|characteristics?|nature|qualit(?:y|ies)|attributes?|essentials?|traits?|requisites?|essential (?:features|elements|characteristics)'], ['scope', 'scope'],
         ['importance', 'importance|significance|needs?|necessity|utility|uses|value|relevance|rationale'], ['objectives', 'objectives?|aims?|purposes?|goals?'],
@@ -610,6 +610,8 @@ const Parse = (() => {
         t = t.replace(new RegExp(`^(${DO})\\s+about\\s+`, 'i'), '$1 ').replace(/^(?:do|can) you (?:explain|describe|define)\s+/i, 'explain ').replace(/^(?:critical (?:analysis|evaluation|appraisal) of)\s+/i, 'evaluate ');
         // "Explain and describe the process"
         t = t.replace(new RegExp(`^(${DO})(?:\\s*,\\s*${DO})*\\s+and\\s+(?=${DO}\\b)`, 'i'), '');
+        // "the levels of management (Top, Middle, and Operational)": a list in brackets names what the topic has, not the topic.
+        t = t.replace(/\s*\((?=[^()]*,)[^()]{2,80}\)/g, '');
         // "Explain the term accountancy" asks what the term means, not for its features and importance.
         t = t.replace(/^(?:explain|describe|discuss|state|clarify|elaborate)\s+(?:the\s+)?(?:term|terms|word|expression)\s+(?!of\b)/i, 'define ');
         // "For each of them, give ...": what is asked of each is asked of the whole, and "its" points back.

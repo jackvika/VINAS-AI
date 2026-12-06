@@ -901,7 +901,8 @@ const Ask = (() => {
             const main_ = ownWords(name);
             const named = new Set([...main_, ...called]);
             // By the word itself: "organizational" does not speak of organizing.
-            const plain = (t) => words(t).map((w) => w.toLowerCase().replace(/^\W+|\W+$/g, '').replace(/s$/, '')).filter((w) => w.length > 3 && !GENERAL.has(w) && !GENERAL.has(stem(w)));
+            // "Middle-level management" speaks of the middle level: a word with a hyphen is two words here.
+            const plain = (t) => words(t).flatMap((w) => w.split('-')).map((w) => w.toLowerCase().replace(/^\W+|\W+$/g, '').replace(/s$/, '')).filter((w) => w.length > 3 && !GENERAL.has(w) && !GENERAL.has(stem(w)));
             const others = new Set(items.filter(([n]) => n !== name).flatMap(([n, , , also]) => plain(`${n} ${also || ''}`)).filter((w) => !plain(`${name} ${alias || ''} ${topic}`).includes(w)));
             // A name of several words must be there with most of them.
             const says = (x) => !named.size || (also && also.test(x.text)) || x.terms.some((w) => called.has(w)) || main_.filter((w) => x.terms.includes(w)).length >= Math.min(2, main_.length);
