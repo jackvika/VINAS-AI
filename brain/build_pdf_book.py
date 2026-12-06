@@ -11,6 +11,11 @@ from running text: the section's own title is the largest, a heading is larger t
 footnotes are smaller. A line that starts with a number or a bullet is a point. Learning objectives, key takeaways, exercises,
 cases and boxes of questions are left out, and so is a sentence that only points elsewhere ("We discuss this in Chapter 5").
 The PDF is not kept in the repository; only the JSON is.
+
+Books named after the source URL are other editions of the same text: a paragraph that they mostly say already is left out.
+
+    python brain/build_pdf_book.py Full.pdf static/books hrm-beginning "Beginning Management of Human Resources" "..." "CC BY-NC-SA 3.0"
+        https://biz.libretexts.org/ static/books/hrm-intro.json
 """
 import json
 import os
@@ -22,6 +27,7 @@ import pymupdf
 # Parts and boxes that teach nothing to a reader of answers.
 SKIP = re.compile(r'^(?:\d+(?:\.\d+)*\s+)?(?:cases? and problems|chapter (?:summary|review|case|exercises?)|key takeaways?|exercises?|learning objectives?|human resource recall|fortune 500 focus|how would you handle this\??|team activity|chapter case|case stud(?:y|ies)|discussion questions?|review questions?|references?|bibliography|glossary|endnotes?|footnotes?|attributions?|licen[cs]e|contents|about the (?:book|author)s?|acknowledg(?:e)?ments?|appendix.*|index)$', re.I)
 POINTER = re.compile(r'\b(?:Chapter \d+|Section \d+(?:\.\d+)+|Figure \d+\.\d+|Table \d+\.\d+|Note \d+\.\d+|this chapter|this section|the next chapter|the next section)\b', re.I)
+JUNK = re.compile(r'interactive element|view this youtube|youtube video online|youtube.com/watch|scan the qr|click to see|href=|class="|view this (?:video|animation)|watch this video|\(click', re.I)
 ITEM = re.compile(r'^(?:\d{1,2}[.)]|[•●▪◦‣\-–]|[a-z][.)])\s+')
 SENTENCE = re.compile(r'(?<=[.!?])\s+(?=[A-Z“"(])')
 
@@ -60,9 +66,10 @@ def lines_of(doc, start, end, text_size):
                 t = re.sub(r'\s+', ' ', t).strip()
                 if not t:
                     continue
-                if size < text_size - 1.5 or re.match(r'^\d+ \| |.* \| \d+$', t):
+                # Page headers and footers: "99 | 4.1 THE RECRUITMENT PROCESS" (Pressbooks), "3 (1.2.1)" (LibreTexts).
+                if size < text_size - 1.5 or re.match(r'^\d+ \| |.* \| \d+$|^\d+ \(\d+(?:\.\d+)*\)$', t):
                     kind = None
-                elif size >= text_size + 9:
+                elif size >= text_size * 1.8:
                     kind = 'title'
                 elif size >= text_size + 2.5:
                     kind = 'head'
@@ -82,6 +89,8 @@ def paragraphs(lines):
     skipping = False
     goals = False
     cur = None
+    # Numbered lines before any text of a section are its learning goals, also where no label stands before them.
+    opening = True
     def flush():
         nonlocal cur
         if cur:
@@ -92,6 +101,10 @@ def paragraphs(lines):
             # A sentence that points at a chapter, section, figure or table goes; the rest of the paragraph stays.
             kept = [s for s in SENTENCE.split(t) if not POINTER.search(s) and not re.match(r'^(?:Figure|Table|Source|Note)\b', s)]
             t = ' '.join(kept).strip()
+            # What a printed web page leaves behind: notes on videos and interactive parts, bits of code, and tables read as text.
+            words = t.split()
+            if JUNK.search(t) or (words and (sum(bool(re.search(r'\d', w)) for w in words) / len(words) > 0.3 or sum(w.isupper() and len(w) > 1 for w in words) / len(words) > 0.4)):
+                t = ''
             if len(t.split()) >= (2 if cur[1] == 'i' else 5):
                 out.append([cur[0], cur[1], t])
         cur = None
@@ -110,6 +123,9 @@ def paragraphs(lines):
         if skipping:
             continue
         is_item = bool(ITEM.match(t))
+        if opening and is_item and re.match(r'^\d', t) and not out and not cur:
+            continue
+        opening = False
         if goals:
             # The numbered goals that follow "Learning Objectives" are questions, not answers.
             if is_item:
@@ -131,32 +147,55 @@ def paragraphs(lines):
     return [x if not re.match(r'^\d+(?:\.\d+)*\s', x[0]) else [re.sub(r'^\d+(?:\.\d+)*\s+', '', x[0]), x[1], x[2]] for x in out]
 
 
-def build(pdf, folder, book_id, title, by, licence, source):
+def known_sentences(paths):
+    """The sentences of books already here, to leave out what another edition of the same text says again."""
+    out = set()
+    for p in paths:
+        book = json.load(open(p, encoding='utf-8'))
+        out |= {norm(x) for m in book['modules'] for _, _, t in m['text'] for x in SENTENCE.split(t)}
+    return out
+
+
+def norm(s):
+    return re.sub(r'[^a-z0-9]+', ' ', s.lower()).strip()
+
+
+def build(pdf, folder, book_id, title, by, licence, source, *known):
     doc = pymupdf.open(pdf)
+    told = known_sentences(known)
     toc = doc.get_toc()
     if not toc:
         raise SystemExit('The PDF has no table of contents.')
     text_size = body_size(doc, range(min(30, doc.page_count), min(80, doc.page_count)))
     modules = []
     chapter, within = 0, ''
-    for k, (level, name, page) in enumerate(toc):
-        name = re.sub(r'\s+', ' ', name).strip()
-        if level == 1:
-            if re.match(r'^chapter\b', name, re.I):
-                chapter += 1
-                within = re.sub(r'^chapter \d+:\s*', '', name, flags=re.I)
+    # A chapter is "Chapter 1: ..." (Pressbooks) or "1: ..." (LibreTexts); a section is "1.2 ..." or "1.2: ...", at whatever level.
+    is_chapter = lambda n: re.match(r'^(?:chapter\s+)?\d+\s*:\s', n, re.I)
+    is_section = lambda n: re.match(r'^\d+\.\d+:?\s', n)
+    entries = [(level, re.sub(r'\s+', ' ', name).strip(), page) for level, name, page in toc]
+    for k, (level, name, page) in enumerate(entries):
+        if level == 1 and is_chapter(name):
+            chapter += 1
+            within = re.sub(r'^(?:chapter\s+)?\d+\s*:\s*', '', name, flags=re.I)
             continue
-        if level != 2 or not chapter or SKIP.match(re.sub(r'^\d+(?:\.\d+)*\s+', '', name)):
+        head = re.sub(r'^\d+(?:\.\d+)*:?\s+', '', name)
+        # "1.1: Introduction" opens a chapter with a story, and answers nothing.
+        if not is_section(name) or not chapter or SKIP.match(head) or re.match(r'^introduction$', head, re.I):
             continue
-        end = next((p for (_, _, p) in toc[k + 1:] if p > page), doc.page_count + 1)
-        head = re.sub(r'^\d+(?:\.\d+)*\s+', '', name)
+        end = next((p for (_, n, p) in entries[k + 1:] if (is_chapter(n) or is_section(n) or SKIP.match(n)) and p > page), doc.page_count + 1)
         text = paragraphs(lines_of(doc, page - 1, end - 1, text_size))
         seen, kept = set(), []
         for line in text:
+            parts = [x for x in SENTENCE.split(line[2]) if len(x.split()) >= 4]
+            # A paragraph that another book here already says, for the most part, is left out; a point is kept with its list.
+            if told and line[1] == 'p' and parts and sum(norm(x) in told for x in parts) / len(parts) >= 0.5:
+                continue
+            if told and line[1] == 'i' and norm(line[2]) in told:
+                continue
             if line[2] not in seen:
                 seen.add(line[2])
                 kept.append(line)
-        if sum(len(t.split()) for _, _, t in kept) > 80:
+        if sum(len(t.split()) for _, _, t in kept) > (40 if told else 80):
             modules.append({'chapter': chapter, 'in': within, 'title': head, 'slug': f'{chapter}-{len(modules) + 1}-{slug(head)}', 'text': kept})
     path = os.path.join(folder, f'{book_id}.json')
     with open(path, 'w', encoding='utf-8', newline='\n') as f:
@@ -167,6 +206,6 @@ def build(pdf, folder, book_id, title, by, licence, source):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 8:
+    if len(sys.argv) < 8:
         raise SystemExit(__doc__)
     build(*sys.argv[1:])
