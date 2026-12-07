@@ -499,6 +499,11 @@ const Parse = (() => {
         t = bare(t).replace(/^(?:(?:the|an?|term|tern|terms|concept of|concepts of|idea of|meaning of|method of|topic|word|phrase|process called|theory called|india's|following(?: terms?| concepts?)?:?)\s+)+/i, '').replace(/["“”]|(?<![\p{L}])['‘`’]|['’](?![\p{L}])/gu, (m, at, all) => (/s$/.test(all.slice(0, at)) && /['’]/.test(m) && /s['’]\s/.test(all.slice(Math.max(0, at - 1), at + 2)) ? m : '')).trim();
         for (const [who, what, name] of WHO) if (who.test(t) && what.test(t)) return { topic: name, known: true };
         let hit = known(t);
+        // "a valid contract of sale" is a contract of sale.
+        if (!hit && /^(?:valid|proper|effective|successful|sound|ideal|good)\s+/i.test(t) && known(t.replace(/^\S+\s+/, ''))) {
+            t = t.replace(/^\S+\s+/, '');
+            hit = known(t);
+        }
         let context = '';
         let field = '';
         if (!hit) {
@@ -612,6 +617,14 @@ const Parse = (() => {
         t = t.replace(new RegExp(`^(${DO})(?:\\s*,\\s*${DO})*\\s+and\\s+(?=${DO}\\b)`, 'i'), '');
         // "the levels of management (Top, Middle, and Operational)": a list in brackets names what the topic has, not the topic.
         t = t.replace(/\s*\((?=[^()]*,)[^()]{2,80}\)/g, '');
+        // "with examples from Indian companies" asks for examples; where from is not part of the topic.
+        t = t.replace(/\s+with\s+(?:suitable\s+|relevant\s+|real[- ]life\s+|practical\s+)?examples?\s+(?:from|of|in|drawn from|taken from)\s+[^,.;?]+/i, ' with examples');
+        // "Can a minor be admitted as a partner?" asks about a minor as a partner.
+        const can = /^(?:can|may|should|could)\s+(?:an?\s+|the\s+)?([\p{L}-]+(?:\s[\p{L}-]+)?)\s+be\s+(?:admitted|appointed|made|treated|taken|accepted|considered)\s+(?:in\s+)?as\s+(?:an?\s+|the\s+)?([\p{L}-]+)\b.*$/iu.exec(t);
+        if (can && known(`${can[1]} as a ${can[2]}`)) t = `Explain ${can[1]} as a ${can[2]}`;
+        // "How does inflation affect the purchasing power of consumers?" asks for its effects.
+        const affect = /^how\s+(?:does|do|did|can|will|would)\s+(.{2,40}?)\s+(?:affect|impact|influence)\s+.{3,90}$/i.exec(t);
+        if (affect && known(bare(affect[1]))) t = `What are the effects of ${affect[1]}`;
         // "Explain the term accountancy" asks what the term means, not for its features and importance.
         t = t.replace(/^(?:explain|describe|discuss|state|clarify|elaborate)\s+(?:the\s+)?(?:term|terms|word|expression)\s+(?!of\b)/i, 'define ');
         // "For each of them, give ...": what is asked of each is asked of the whole, and "its" points back.
@@ -657,6 +670,13 @@ const Parse = (() => {
         // the functions of the topic.
         const roleIn = /^(?:its|their|the)\s+(?:role|contribution|part)\s+in\s+(.{6,100})$/i.exec(rest);
         if (roleIn && state.last) return put([{ topic: state.last, known: state.lastKnown, again: true, facet: 'role', within: roleIn[1].replace(/[?.!,;:]+$/, '') }]);
+        // "the role of motivation in improving employee productivity", where motivation is a known topic.
+        // "the role of a supervisor in an organisation" names no one thing it does: that is its functions.
+        const roleOf = /^(?:the\s+)?(?:role|contribution)\s+of\s+(.{2,50}?)\s+in\s+(.{4,100})$/i.exec(rest);
+        if (roleOf && !/^(?:(?:an?|the|any|every|our|modern|today'?s|a modern)\s+)*(?:organi[sz]ations?|business(?:es)?|compan(?:y|ies)|firms?|enterprises?|industr(?:y|ies)|society|economy|management|workplaces?)$/i.test(roleOf[2].replace(/[?.!,;:]+$/, '').trim())) {
+            const x = topicOf(roleOf[1], state);
+            if (x.known) return put([{ ...x, facet: 'role', within: roleOf[2].replace(/[?.!,;:]+$/, '') }]);
+        }
         // "some other characteristics of it", "its importance and limitations"
         const its = new RegExp(`^(?:its|their|his)\\s+(${FLIST})(?:\\s+(?:of|in|for|to|involved).*)?$`, 'i').exec(rest) || (state.last && new RegExp(`^(${FLIST})(?:\\s+(?:of|involved in|in|for)\\s+(?:it|this|them|the same))?$`, 'i').exec(rest));
         if (its && state.last && facetsOf(its[1]).every(Boolean)) return put(pieces2(its[1]).map((w) => ({ topic: state.last, known: state.lastKnown, again: true, facet: facetOf(w), word: wordOf(w) })));
@@ -838,7 +858,8 @@ const Parse = (() => {
         const quoted = /["“”«]([^"“”»]{12,260})["“”»]/.exec(s) || /(?:^|[\s(:])['‘`]{1,2}((?:[^'’`]|['’](?=\p{L})){12,260})['’]{1,2}(?=[\s.,?!)]|$)/u.exec(s);
         if (quoted && words(quoted[1]) > 3) {
             said = quoted[1];
-            rest = `${s.slice(0, quoted.index)} . ${s.slice(quoted.index + quoted[0].length)}`;
+            // "Justify the statement: '...'" asks to justify the statement, which is no topic of its own.
+            rest = `${s.slice(0, quoted.index)} . ${s.slice(quoted.index + quoted[0].length)}`.replace(/\b(justify|discuss|explain|examine|evaluate|elucidate|comment on|critically (?:examine|analy[sz]e|evaluate))\s+(?:the\s+)?(?:above\s+|following\s+|given\s+)?statement\s*:?/i, '$1');
         } else {
             const plain = /^([^.?!]{12,240}[.!])\s+(.*)$/.exec(s);
             if (plain && !WH.test(plain[1]) && !new RegExp(`^(?:${DO}|write)\\b`, 'i').test(plain[1]) && /\b(?:is|are|was|were|has|have|does|do|can|may|must|should|begins?|means|implies|involves?|requires?|helps?|plays?)\b/i.test(plain[1]) && CUE.test(plain[2])) [said, rest] = [plain[1], plain[2]];
@@ -926,6 +947,8 @@ const Parse = (() => {
         for (const sentence of text.split(/(?<=[?!।])\s*(?=\S)|(?<=[^\s.]{2}\.)\s+(?=\S)|\s*;\s*|(?<=\.)\s+(?=[A-Z("“])/)) {
             const t = sentence.trim().replace(/^[.,:;–-]+\s*/, '');
             if (!/\p{L}/u.test(t)) continue;
+            // "Explain with reference to Section 30" only says where the answer to what was asked before stands.
+            if (out.length && /^(?:(?:explain|discuss|answer|support)\s+)?(?:your answer\s+)?(?:with|in)\s+(?:special\s+)?reference\s+to\s+.{2,60}$/i.test(t.replace(/[?.!]+$/, ''))) continue;
             // "For each component, state its purpose" asks what each item of the list before does: an answer that takes the
             // list item by item says it under each item, so it is not a part of its own.
             if (out.length && /^for (?:each|every)\b[^,]{0,40},?\s+(?:\w+\s+){0,2}(?:its|their)\s+(?:purpose|meaning|role|function|use|uses|objective|significance|importance)\b/i.test(t)) continue;
@@ -949,7 +972,7 @@ const Parse = (() => {
         const reads = two.map((x) => {
             const frame = unframe(x);
             const wants = [];
-            let s = frame.s.replace(/,?\s*\b(?:(?:and\s+)?(?:with|giving|give|by giving|along with|citing|quoting|using)\s+(?:the help of\s+)?(?:an?\s+|some\s+|two\s+|three\s+)?(?:(?:suitable|appropriate|relevant|practical|real[- ]life|proper|brief|short|simple|apt|business|corporate|industry|indian|live|day[- ]to[- ]day|everyday|good)\s+){0,3}(?:examples?|illustrations?))\b/gi, () => { wants.push('examples'); return ' '; })
+            let s = frame.s.replace(/,?\s*\b(?:(?:and\s+)?(?:with|giving|give|by giving|along with|citing|quoting|using)\s+(?:the help of\s+)?(?:an?\s+|some\s+|two\s+|three\s+)?(?:(?:suitable|appropriate|relevant|practical|real[- ]life|proper|brief|short|simple|apt|business|corporate|industry|indian|live|day[- ]to[- ]day|everyday|good)\s+){0,3}(?:examples?|illustrations?)(?:\s+(?:from|of|in|drawn from|taken from)\s+(?:(?:the|indian|your|any|real|actual|some|well[- ]known)\s+)*(?:companies|company|firms|organi[sz]ations|business(?:es)?|industry|industries|india|life|experience|corporate world|markets?)\b)?)\b/gi, () => { wants.push('examples'); return ' '; })
                 .replace(/,?\s*\b(?:with|using|draw|give|also draw|and draw)\s+(?:the help of\s+)?(?:an?\s+|the\s+)?(?:neat|suitable|labelled|neat and labelled|proper|clean)?\s*(?:and\s+\w+\s+)?(?:diagrams?|figures?|sketch|flow ?charts?)\b/gi, () => { wants.push('diagram'); return ' '; });
             if (/उदाहरण|\budaharan|\bexample sahit/i.test(s) && language !== 'en') wants.push('examples');
             if (/चित्र|रेखाचित्र/.test(s)) wants.push('diagram');
