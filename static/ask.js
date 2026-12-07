@@ -303,7 +303,13 @@ const Ask = (() => {
      * notes, then the Indian e-PG Pathshala books written for these courses, then the other textbooks, then Wikipedia, and
      * Wikibooks last. The Indian Accounting Standards stand with the e-PG Pathshala books.
      */
-    const PRIORITY = [[/^notes-answers-/, 1.25], [/^notes-/, 1.2], [/^(?:epg-|ind-as$)/, 1.1], [/./, 1.05]];
+    // India first: the course's own notes, then the Indian books (e-PG Pathshala, the Ind AS), and only then the American
+    // textbooks, which stand with Wikipedia.
+    const PRIORITY = [[/^notes-answers-/, 1.25], [/^notes-/, 1.2], [/^(?:epg-|ind-as$)/, 1.15], [/./, 1]];
+    // Countries whose own law or economy an encyclopedia page may be about.
+    const ABROAD = /\b(?:United Kingdom|England and Wales|Parliament of the United Kingdom|Scotland|United States|U\.S\. (?:law|federal|state)|Congress|Australia|Australian|Canada|Canadian|New Zealand|Ireland|Irish|Singapore|Hong Kong|South Africa|Pakistan|Bangladesh|Sri Lanka|Nigeria|Kenya|Malaysia)\b/;
+    // A sentence set in India (its law, money, regulators, companies) says more to a BBA student in India.
+    const INDIAN = /\b(?:India|Indian|Bharat|Rs\.?|crores?|lakhs?|SEBI|RBI|NITI Aayog|GST|Companies Act|Sale of Goods Act|Partnership Act|Contract Act|Income Tax Act|Ind AS|ICAI|Tata|Infosys|Reliance|Maruti|HUL|Hindustan Unilever|ITC|Wipro|TCS|SBI|ONGC|HDFC|ICICI|Mahindra|Bajaj|Amul|Airtel|Jio|Flipkart|Larsen|L&T)\b|₹/;
     const priorityOf = (page) => (page.book ? PRIORITY.find(([p]) => p.test(page.book))[1] : /wikibooks\.org/.test(page.url || '') ? 0.92 : 1);
 
     /** Scores every line against the question: BM25, with bonuses for the section, the place and the kind of answer. */
@@ -372,7 +378,7 @@ const Ask = (() => {
             s.replies = replies(asked, s, about);
             if (s.replies && exact.length && !exact.includes(s.page) && ['when', 'who', 'number'].includes(asked.kind)) s.replies = Boolean(about.size || about.thing);
             if (s.replies) score += 9 + (s.lead ? 4 : 0) + (asked.kind === 'why' ? 4 : 0);
-            s.score = score * [1.3, 1, 0.85][Math.min(2, s.page.order)] * (score > 0 ? priorityOf(s.page) : 1);
+            s.score = score * [1.3, 1, 0.85][Math.min(2, s.page.order)] * (score > 0 ? priorityOf(s.page) * (INDIAN.test(s.text) ? 1.08 : 1) : 1);
         }
         return { all, wanted, why: asked.kind === 'why', list: asked.kind === 'list' };
     }
@@ -1907,6 +1913,8 @@ const Ask = (() => {
             if (bare && !queries.includes(bare)) queries.unshift(bare);
             // Within a subject, the subject helps to tell one meaning of a word from another.
             if (bare && subject) queries.push(`${bare} ${subject.replace(/\([^)]*\)|\bI+$/g, '').toLowerCase()}`.replace(/\s+/g, ' ').trim());
+            // Where a country's own law, tax or economy is the subject, India's article is the one meant.
+            if (bare && /\b(?:law|legal|tax|taxation|econom|environment|accounting|company|corporate|banking|public policy)/i.test(subject) && !/\bindia/i.test(bare)) queries.push(`${bare} India`);
         }
         if (['when', 'number'].includes(asked.kind)) {
             const bare = asked.topics[0].split(' ').filter((w) => !VERB[w.toLowerCase()] && !SIZE[w.toLowerCase()] && !/^(?:is|are|was|were|the|did|does|do)$/i.test(w)).join(' ').toLowerCase();
@@ -1973,6 +1981,13 @@ const Ask = (() => {
         };
         const apart = (p) => strange(p) || !p.from && (NAMESAKE.test(p.text.slice(0, 260)) || (/\(born\b|\(\d{4}\s?[–-]\s?\d{4}\)|\b(?:politician|actor|actress|businessman|businesswoman|lawyer|academic|civil servant)\b/i.test(p.text.slice(0, 220)) && !speaks(coreOf(asked), p.title)));
         if (subject) merged = merged.filter((p) => !apart(p));
+        // An encyclopedia page on another country's version of a thing (the UK's Sale of Goods Act 1979) is not the one a student
+        // in India is asked about, unless the question names that country.
+        if (subject && !ABROAD.test(asked.q)) {
+            const elsewhere = (p) => !p.from && ABROAD.test(p.text.slice(0, 600)) && !/\bIndia/.test(p.text.slice(0, 600));
+            const home = merged.filter((p) => !elsewhere(p));
+            if (home.length) merged = home;
+        }
         // A claim has its own articles, and none on a look-alike.
         if (claim) {
             for (const title of claim.articles) {
