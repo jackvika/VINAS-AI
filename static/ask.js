@@ -44,6 +44,8 @@ const Ask = (() => {
         let w = word.toLowerCase().replace(/['’]s$/, '');
         // Directing, the function of management, is not "direct" (direct tax, site-directed, direct impingement).
         if (/^direct(?:ing|ion)$/.test(w)) return 'directing';
+        // British and American spelling are one word: "decentralisation" is "decentralization", "organise" is "organize".
+        w = w.replace(/^(\w{3,})is(e|es|ed|ing|ation|ations|er|ers)$/, '$1iz$2');
         if (w.length > 4) w = w.replace(/ies$/, 'y').replace(/(?:ations?|ings?|ments?|ness|edly|ed|es|ly|s)$/, '');
         return w.length > 4 ? w.replace(/e$/, '') : w;
     }
@@ -997,6 +999,65 @@ const Ask = (() => {
         return parts;
     }
 
+    // The headings under which a book answers each kind of part: "Advantages of Decentralisation", "Limitations of planning".
+    const FACET_HEADS = {
+        advantages: /\b(?:advantag|merits?\b|benefits?\b|importance|significance|pros\b)/i,
+        importance: /\b(?:importance|significance|need for|advantag|benefits?\b|merits?\b)/i,
+        limitations: /\b(?:limitations?|disadvantag|demerits?|drawbacks?|criticism|weakness|cons\b)/i,
+        features: /\b(?:features?|characteristics?|nature of)\b/i,
+        functions: /\b(?:functions?|roles?|elements?)\b/i,
+        process: /\b(?:process|steps?|stages?|procedure)\b/i,
+        factors: /\b(?:factors?|determinants?|causes?)\b/i,
+        objectives: /\b(?:objectives?|aims?|purposes?)\b/i,
+        principles: /\bprinciples?\b/i,
+        scope: /\bscope\b/i,
+        effects: /\b(?:effects?|impacts?|consequences?)\b/i,
+    };
+    /**
+     * The plan of a part, as a student recalls it: the section of a course book headed with just what is asked ("Importance
+     * of directing" for the advantages of directing), its points in their order. The most trusted book's section is taken
+     * (PRIORITY), then the longest. Null when no book has such a section, or when the part has a list of its own (ITEMS),
+     * so that the usual search runs.
+     */
+    async function planOf(part, share, books, pool) {
+        const heads = FACET_HEADS[part.facet];
+        if (!heads || !books || !books.length || typeof Book !== 'object' || !readerReady() || ITEMS.some(([pattern]) => pattern.test(part.q))) return null;
+        const core = coreOf({ topics: [part.topic], q: part.topic });
+        if (!core.length) return null;
+        const pages = await Book.find(`What are the ${part.facet} of ${part.topic}?`, 4, 0.2, books);
+        const sections = new Map();
+        for (const p of pages) {
+            for (const x of read({ ...p, order: 0 })) {
+                if (!x.section) continue;
+                const head = x.section.split(': ').pop();
+                const said = terms(head);
+                // The heading names the topic and what is asked, and nothing more: "Features of strategic planning" is not on
+                // planning, nor "Advantages of Decentralisation" on centralisation.
+                if (!heads.test(head) || !core.every((w) => said.includes(w)) || said.some((w) => !core.includes(w) && !PLAIN.has(w))) continue;
+                const key = `${p.url}|${x.section}`;
+                if (!sections.has(key)) sections.set(key, { page: p, list: [] });
+                sections.get(key).list.push({ ...x, page: p, terms: terms(x.text) });
+            }
+        }
+        const best = [...sections.values()].filter((s) => s.list.length >= 3).sort((a, b) => priorityOf(b.page) - priorityOf(a.page) || b.list.length - a.list.length)[0];
+        if (!best) return null;
+        const chosen = [];
+        let n = 0;
+        for (const x of best.list.sort((a, b) => a.place - b.place)) {
+            if (n && n + length(x) > share * 1.1) break;
+            // A numbered heading set as text ("(2) Organising: - In order to ...") begins the next section of the book.
+            const next = /^\(?\d{1,2}[.)]\s*([^:.]{2,40}):/.exec(x.text);
+            if (n && next && !core.some((w) => terms(next[1]).includes(w))) break;
+            if (SIGNPOST.test(x.text) || /\?/.test(x.text)) continue;
+            chosen.push(x);
+            n += length(x);
+        }
+        // A section of a few lines is too little to be the plan of a part: the usual search gives more.
+        if (chosen.length < 2 || n < 0.6 * share) return null;
+        pool.push(...best.list);
+        return { asked: understand(`What are the ${part.facet} of ${part.topic}`), size: share, told: false, sure: true, planned: true, parts: [{ head: '', chosen, cover: 1, wanted: 1, words: n }] };
+    }
+
     /** A list of many items: for each its name with one sentence that says what it is, and the names of those without one. */
     async function longList(found, asked, lang, size, books) {
         const [, topic, items, whole = {}] = found;
@@ -1391,8 +1452,10 @@ const Ask = (() => {
             const weightOf = (x) => (asks ? x.weight : x.aspect || x.compare || x.statement ? 1.15 : 0.8);
             const left = read_.parts.slice(i).reduce((n, x) => n + weightOf(x), 0);
             const share = Math.max(60, Math.round(asks ? (whole - out.reduce((n, x) => n + x.words, 0)) * weightOf(part) / left : whole * weightOf(part) / read_.parts.reduce((n, x) => n + weightOf(x), 0)));
-            let got = part.facet === 'relevance' ? await relevanceOf(part.topic, lang, share, books, pool)
-                : (part.facet === 'process' && (await stepsOf(part.topic, share, books, pool))) || await find(long(part.q), lang, share, books, pool, subject, { aspect: part.aspect ? part.aspect[0] : '', topic: asks ? part.statement || '' : part.statement ? part.topic : '', claim: part.claim || null, about: asks ? part.topic : '', facet: part.facet || '' });
+            // First the plan: a section of a course book headed with just this part, when there is one.
+            const planned = asks && lang !== 'hi' && !part.claim && !part.statement ? await planOf(part, share, books, pool) : null;
+            let got = planned || (part.facet === 'relevance' ? await relevanceOf(part.topic, lang, share, books, pool)
+                : (part.facet === 'process' && (await stepsOf(part.topic, share, books, pool))) || await find(long(part.q), lang, share, books, pool, subject, { aspect: part.aspect ? part.aspect[0] : '', topic: asks ? part.statement || '' : part.statement ? part.topic : '', claim: part.claim || null, about: asks ? part.topic : '', facet: part.facet || '' }));
             // Not found at once, a person looks again in other words: the topic by itself, with what is asked of it beside.
             if ((!got.parts.length || !got.sure) && lang !== 'hi' && part.topic && !part.claim && !part.statement && !['relevance', 'comparison'].includes(part.facet)) {
                 const again = await find(long(`Explain ${part.topic}`), lang, share, books, pool, subject, { about: asks ? part.topic : '', facet: part.facet || '' });
@@ -1451,7 +1514,7 @@ const Ask = (() => {
             // asks and are not shown yet are added, until it has about its share.
             const mine = out.slice(startAt).filter((p) => p.chosen.length && p.head !== 'Conclusion');
             const have = mine.reduce((n, p) => n + p.words, 0);
-            if (asks && opened && mine.length && !got.ordered && !part.claim && !few.length && got.asked.kind !== 'compare' && have < 0.7 * share) {
+            if (asks && opened && mine.length && !got.ordered && !got.planned && !part.claim && !few.length && got.asked.kind !== 'compare' && have < 0.7 * share) {
                 const core = coreOf({ topics: [part.topic], q: part.topic });
                 const shown = new Set(out.flatMap((p) => p.chosen.map((x) => x.text)));
                 const more = pool.filter((x) => !x.item && !shown.has(x.text) && length(x) >= 8 && length(x) <= 45 && !LEANS.test(x.text) && !SIGNPOST.test(x.text) && !row(x.text) && !/\?/.test(x.text)
