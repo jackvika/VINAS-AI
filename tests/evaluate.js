@@ -202,7 +202,7 @@
     if (what.includes('parse')) {
         say('Reading questions');
         mend = await speller();
-        if (Parse.teach) Parse.teach({ bba, glossary: await json('../static/glossary.json'), statements: await json('../static/statements.json') });
+        if (Parse.teach) Parse.teach({ bba, glossary: await json('../static/glossary.json'), statements: await json('../static/statements.json'), terms: await json('../static/terms.json') });
         // The past papers count with the rest, and by themselves under their tag.
         const kept = held ? await json('held_back.json') : null;
         const cases = held ? [...kept.parse, ...kept.past_papers.filter((x) => x.want)] : (await json('parse_cases.json')).cases;
@@ -258,7 +258,7 @@
     if (what.includes('read')) {
         // How some questions are read, one on each line.
         mend = await speller();
-        Parse.teach({ bba, glossary: await json('../static/glossary.json'), statements: await json('../static/statements.json') });
+        Parse.teach({ bba, glossary: await json('../static/glossary.json'), statements: await json('../static/statements.json'), terms: await json('../static/terms.json') });
         result.answers = {};
         for (const q of (wants.get('q') || '').split(/\r?\n/).filter(Boolean)) {
             const r = query(q);

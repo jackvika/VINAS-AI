@@ -1431,6 +1431,32 @@ const Ask = (() => {
     /** How long the answer should be: what was asked for, or what the command needs. */
     const lengthOf = (query, size) => size || (query.told ? query.words : { define: 130, compare: 260, 'short-note': 150 * Math.max(1, query.parts.length) }[query.command] || query.words);
 
+    // The dictionary of the course's terms (static/dictionary.json, brain/build_dictionary.py), read when a meaning is asked.
+    let DICTIONARY = null;
+    async function dictionary() {
+        if (!DICTIONARY) {
+            DICTIONARY = /^https?:$/.test(location.protocol)
+                ? fetch('static/dictionary.json', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : { terms: {} })).then((d) => d.terms || {}).catch(() => ({}))
+                : Promise.resolve({});
+        }
+        return DICTIONARY;
+    }
+    /**
+     * What a term means, as sentences to quote: the class notes' glossary first, then a textbook's key terms. Within a subject
+     * only the meanings its own books give: "training" in a data science book is not training in HRM.
+     */
+    async function meaningsOf(topic, books = null) {
+        const terms_ = await dictionary();
+        const k = String(topic || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        const list = terms_[k] || terms_[k.replace(/s$/, '')] || terms_[`${k}s`] || [];
+        return list.filter((m) => !BLOCKED.has(Feedback.norm(`${m[0]}: ${m[1]}`)) && (!books || !books.length || books.includes(m[2]))).slice(0, 2).map(([term, meaning, source, url, named, licence], i) => {
+            const text = `${term}: ${meaning}`;
+            const notes = /^notes/.test(source);
+            const page = { title: notes ? `${term} (glossary)` : term, text: '', url: notes ? `notes:glossary/${k}` : url, from: named, licence, book: source, order: 0 };
+            return { text, section: '', place: i, page, item: false, block: -1 - i, area: '', terms: terms(text), judged: 1, score: 99 };
+        });
+    }
+
     /** An answer, without the lines readers marked wrong for its topic (blocked, from Feedback.blocked). */
     async function answer(question, lang, size, options = {}) {
         BLOCKED = options.blocked instanceof Set ? options.blocked : new Set();
@@ -1454,6 +1480,12 @@ const Ask = (() => {
             const one = asks ? asks[0] : {};
             const result = await find(long(read_.q), lang, size, books, pool, subject, { aspect: one.aspect || '', topic: one.statement || '', claim: one.claim || null, about: one.topic || '', facet: one.facet || '' });
             if (asks) result.told = told_;
+            // A term asked for by itself opens with what the glossary says it means.
+            if (one.defines && result.parts.length && lang !== 'hi') {
+                const [meant] = await meaningsOf(one.topic, books);
+                const first = result.parts[0];
+                if (meant && !first.chosen.some((x) => alikeText(x, meant))) result.parts = [{ ...first, chosen: [meant, ...first.chosen], words: (first.words || 0) + length(meant) }, ...result.parts.slice(1)];
+            }
             if (asks && result.parts.length && !result.sure && !(result.missing || []).length) result.missing = [one.gap || one.head];
             const formed = format === 'exam' && result.parts.length && !result.ordered ? exam(result, pool) : result;
             return { ...formed, ...(asks && formed.parts.length && !result.ordered ? { parts: clean(formed.parts, pool, size, one.claim || (result.checklist || []).length ? '' : one.topic) } : {}), plan };
@@ -1512,6 +1544,8 @@ const Ask = (() => {
             const taken = new Set(out.flatMap((p) => p.chosen.map((x) => x.text)));
             const says = part.defines ? definitions(coreOf({ topics: [part.topic], q: part.topic }), [...got.parts.flatMap((p) => p.chosen), ...pool]).filter((x, k, all) => all.findIndex((y) => y.text === x.text) === k) : [];
             const few = [];
+            // What the term means in the course's own glossary, or a textbook's, opens the meaning.
+            if (part.defines) for (const x of await meaningsOf(part.topic, books)) if (few.length < 1 && !taken.has(x.text)) few.push(x);
             for (const x of says) if (few.length < 3 && (!few.length || /\b(?:is|are) (?:an?|the) |refers? to|\bmeans\b|\bdefine[sd]?\b|^[^:.]{2,40}:\s/i.test(x.text)) && !few.some((y) => alikeText(x, y)) && (!few.length || few.reduce((n, y) => n + length(y), length(x)) <= share)) few.push({ ...x, section: '' });
             const formed = got.ordered ? got : few.length ? { ...got, parts: [{ head: '', chosen: few, cover: 1, wanted: 1, words: few.reduce((n, x) => n + length(x), 0) }] } : got.asked.kind === 'compare' || part.claim ? got : exam({ ...got, asked: { ...got.asked, kind: 'explain' } }, pool);
             if (asks && !got.ordered && !part.claim && !few.length && formed.parts.length) formed.parts = clean(formed.parts, pool, share, (got.checklist || []).length || got.asked.kind === 'compare' ? '' : part.topic);
@@ -2593,8 +2627,8 @@ const Ask = (() => {
                 group.append(option);
                 subjects.set(c.code, c);
             }
-            const [glossary, statements, made] = await Promise.all(['static/glossary.json', 'static/statements.json', 'static/prepared.json'].map(async (path) => (await fetch(path, { credentials: 'same-origin' })).json()));
-            if (typeof Parse === 'object') Parse.teach({ bba, glossary, statements });
+            const [glossary, statements, made, terms] = await Promise.all(['static/glossary.json', 'static/statements.json', 'static/prepared.json', 'static/terms.json'].map(async (path) => (await fetch(path, { credentials: 'same-origin' })).json()));
+            if (typeof Parse === 'object') Parse.teach({ bba, glossary, statements, terms });
             hand = made;
         } catch { /* the page works without them */ }
     };

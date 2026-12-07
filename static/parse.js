@@ -350,7 +350,7 @@ const Parse = (() => {
         has(k) { return super.has(k) || super.has(plainHindi(k)); }
         set(k, v) { super.set(k, v); const p = plainHindi(k); if (!super.has(p)) super.set(p, v); return this; }
     }
-    const bank = { names: new Map(), info: new Map(), natural: {}, senses: {}, hindi: new HindiMap(), words: new Map(), statements: [], titles: new Map(), courses: [], df: new Map(), heads: new Set(), longest: 1 };
+    const bank = { names: new Map(), info: new Map(), natural: {}, senses: {}, hindi: new HindiMap(), words: new Map(), statements: [], titles: new Map(), courses: [], df: new Map(), heads: new Set(), longest: 1, extra: new Map() };
     const WHO = [
         [/\bfayol|फेयोल|फेयॉल|फ़ेयोल/i, /\bprincipl|\bsid+hant|सिद्धां?न?्?त/i, "Fayol's 14 principles of management"], [/\bfayol|फेयोल/i, /\bfunctions?\b|\belements\b|\bkarya\b|कार्य/i, "Fayol's functions of management"],
         [/\btaylor/i, /\bprincipl|\bsid+hant/i, "Taylor's principles of scientific management"], [/\btaylor/i, /\bscientific management/i, "Taylor's scientific management"],
@@ -362,7 +362,7 @@ const Parse = (() => {
         .map((w) => one(w.replace(/isation/, 'ization').replace(/ising$/, 'izing').replace(/ise(d|r|s)?$/, (m, e) => (/^(?:exercise|enterprise|rise|wise|promise|premise|franchise|merchandise|otherwise|supervise|advertise)/.test(w) ? m : `ize${e || ''}`)).replace(/our(s|al|ed|ing)?$/, (m, e) => (/^(?:behaviour|labour|favour|colour|honour|neighbour)/.test(w) ? `or${e || ''}` : m)).replace(/centre/, 'center').replace(/programme/, 'program').replace(/labell/, 'label'))).join(' ');
 
     /** Takes in the topic list, the statements and the course. */
-    function teach({ glossary = null, statements = null, bba = null, headings = null } = {}) {
+    function teach({ glossary = null, statements = null, bba = null, headings = null, terms = null } = {}) {
         const word = (t, n = 1) => { for (const w of norm(t).split(' ')) if (w.length > 3 && /^[a-z]+$/.test(w)) bank.words.set(w, (bank.words.get(w) || 0) + n); };
         if (bba) {
             bank.courses = bba.courses.map((c) => ({ code: c.code, title: c.title, group: c.group, books: c.books }));
@@ -399,6 +399,15 @@ const Parse = (() => {
         for (const t of headings || []) {
             const k = norm(t);
             if (k.split(' ').length < 5 && !bank.names.has(k)) bank.names.set(k, '');
+        }
+        // The terms the books define ("balanced scorecard", "agreement to sell"), each with the subjects whose books define it:
+        // known as a topic when one is named by itself and nothing written by hand knows it. They are not looked for inside a
+        // longer text, where they would pull a question towards a term it only mentions.
+        for (const [name, codes] of (terms && terms.terms) || []) {
+            const k = norm(name);
+            if (!k || bank.names.get(k) || bank.extra.has(k)) continue;
+            bank.extra.set(k, name);
+            if (!bank.info.has(name)) bank.info.set(name, { name, codes });
         }
         if (statements) bank.statements = statements.statements.map((s) => ({ ...s, say: s.say.map((x) => new RegExp(x, 'i')) }));
         for (const t of ['explain describe discuss define state examine evaluate enumerate differentiate distinguish between compare importance significance features characteristics advantages disadvantages limitations objectives functions principles process types factors meaning definition concept nature scope advantage merits demerits benefits classification critically determinants techniques methods procedure stages steps']) word(t, 5);
@@ -535,6 +544,8 @@ const Parse = (() => {
             const part = /^(?:it|this|that|them|they|these|the same|same|him)$/i.test(t);
             if (part && state.last) return { topic: state.last, known: state.lastKnown, again: true };
         }
+        // Last, the terms the books define: a topic by its name alone, never found inside a longer text.
+        if (!hit && bank.extra.has(norm(t))) hit = bank.extra.get(norm(t));
         if (!hit) {
             const name = words(t) > 1 || !/^[A-Z][a-z]/.test(t) ? t : t.toLowerCase();
             return { topic: name[0] === name[0].toUpperCase() && !/^[A-Z][A-Z]/.test(name) && !/\b[A-Z][a-z]+.*\b[A-Z]/.test(name.slice(1)) ? name[0].toLowerCase() + name.slice(1) : name, known: bank.names.has(norm(t)) || false, within: inside(t), context };
