@@ -1301,8 +1301,15 @@ const Ask = (() => {
     // Words without one of which a sentence does not speak of the limitations, or the advantages, of a thing.
     const FACET_SAYS = {
         // Not "fail" or "lack": "a plan may fail if employees lack motivation" is why the thing is needed, not what is wrong with it.
-        limitations: /\b(?:limit|disadvantag|drawback|demerit|problem|difficult|weakness|criticis|cannot|can ?not|costly|expensive|time[- ]consuming|rigid|resist|conflict|too much|excessive|delay)/i,
+        // "resolve problems" or "overcome difficulties" is what the thing does well.
+        limitations: /\b(?:limit|disadvantag|drawback|demerit|(?<!(?:resolv\w*|solv\w*|overcom\w*|handl\w*|address\w*|tackl\w*)\s(?:\w+\s)?)(?:problem|difficult)|weakness|criticis|cannot|can ?not|costly|expensive|time[- ]consuming|rigid|resist|conflict|too much|excessive|delay)/i,
         advantages: /\b(?:advantag|benefit|merit|importan|significan|helps?\b|enables?|improv|essential|ensures?|increas|better|effective|facilitat|motivat|achiev)/i,
+    };
+    // The other words books use for what a part asks, tried in turn when the first search finds nothing sure.
+    const OTHER_WORDS = {
+        limitations: ['disadvantages', 'drawbacks', 'problems'], advantages: ['benefits', 'merits'], features: ['characteristics', 'nature'],
+        functions: ['roles', 'elements'], types: ['kinds', 'forms'], factors: ['determinants', 'causes'], importance: ['significance', 'benefits'],
+        objectives: ['aims', 'purposes'], effects: ['impact', 'consequences'], principles: ['rules', 'guidelines'],
     };
     const HEADS = { features: ['characteristics', 'Characteristics'], types: ['types', 'Types'], importance: ['importance', 'Importance'], objectives: ['objectives', 'Objectives'], principles: ['principles', 'Principles'], functions: ['functions', 'Functions'], advantages: ['advantages', 'Advantages'], limitations: ['disadvantages', 'Limitations'], factors: ['factors', 'Factors'], scope: ['scope', 'Scope'], effects: ['effects', 'Effects'] };
     /** The parts of a structured query as questions for the sources, each with its heading and its share of the words. */
@@ -1395,7 +1402,19 @@ const Ask = (() => {
             const facetWords = FACET_SAYS[part.facet];
             // Only what is not already shown under an earlier part counts.
             const shownBefore = new Set(out.flatMap((p) => p.chosen.map((x) => x.text)));
-            if (facetWords && got.parts.length && !got.parts.some((p) => p.chosen.filter((x) => !shownBefore.has(x.text)).some((x) => facetWords.test(`${x.section || ''} ${x.text}`)))) got = { ...got, sure: false };
+            const speaksOfFacet = (r) => !facetWords || r.parts.some((p) => p.chosen.filter((x) => !shownBefore.has(x.text)).some((x) => facetWords.test(`${x.section || ''} ${x.text}`)));
+            if (got.parts.length && !speaksOfFacet(got)) got = { ...got, sure: false };
+            // Still not found: a person asks again with the other words a book uses for the same thing ("drawbacks" for
+            // limitations, "benefits" for advantages), and keeps the first answer that speaks of it.
+            if ((!got.parts.length || !got.sure) && lang !== 'hi' && part.topic && !part.claim && !part.statement && OTHER_WORDS[part.facet]) {
+                for (const w of OTHER_WORDS[part.facet]) {
+                    const again = await find(long(`What are the ${w} of ${part.topic}`), lang, share, books, pool, subject, { about: asks ? part.topic : '', facet: part.facet || '', aspect: part.aspect ? part.aspect[0] : '' });
+                    if (again.parts.length && again.sure && speaksOfFacet(again)) {
+                        got = again;
+                        break;
+                    }
+                }
+            }
             if (!first) first = got;
             const placeOf = () => (part.head === 'Conclusion' ? 'Conclusion' : `${format === 'exam' ? `${out.filter((p) => p.head && p.head !== 'Conclusion').length + 1}. ` : ''}${part.head}`);
             // A part with no sure text still has its heading, and says so, in its own place.
@@ -1416,6 +1435,7 @@ const Ask = (() => {
             if (asks && !got.ordered && !part.claim && !few.length && formed.parts.length) formed.parts = clean(formed.parts, pool, share, (got.checklist || []).length || got.asked.kind === 'compare' ? '' : part.topic);
             const name = part.head === 'Conclusion' ? 'Conclusion' : `${format === 'exam' ? `${out.filter((p) => p.head && p.head !== 'Conclusion').length + 1}. ` : ''}${part.head}`;
             let opened = false;
+            const startAt = out.length;
             for (const p of formed.parts) {
                 if (p.head === 'Conclusion' && (i < read_.parts.length - 1 || read_.parts.some((x) => x.head === 'Conclusion'))) continue;
                 const chosen = p.chosen.filter((x) => !taken.has(x.text));
@@ -1426,6 +1446,26 @@ const Ask = (() => {
                 const sub = same(sub_.replace(/^More about /, '')) || /^(?:introduction|overview|summary|background)$/i.test(sub_.trim()) ? '' : sub_;
                 out.push({ ...p, note: '', tail: p.head === 'Introduction' ? '' : p.tail || '', head: p.head === 'Conclusion' ? 'Conclusion' : opened ? '' : name, sub: p.head === 'Conclusion' ? '' : sub, chosen, words: chosen.reduce((n, x) => n + length(x), 0) });
                 opened = true;
+            }
+            // A part well short of its share is read again: the best sentences found for it that are on its topic, say what it
+            // asks and are not shown yet are added, until it has about its share.
+            const mine = out.slice(startAt).filter((p) => p.chosen.length && p.head !== 'Conclusion');
+            const have = mine.reduce((n, p) => n + p.words, 0);
+            if (asks && opened && mine.length && !got.ordered && !part.claim && !few.length && got.asked.kind !== 'compare' && have < 0.7 * share) {
+                const core = coreOf({ topics: [part.topic], q: part.topic });
+                const shown = new Set(out.flatMap((p) => p.chosen.map((x) => x.text)));
+                const more = pool.filter((x) => !x.item && !shown.has(x.text) && length(x) >= 8 && length(x) <= 45 && !LEANS.test(x.text) && !SIGNPOST.test(x.text) && !row(x.text) && !/\?/.test(x.text)
+                    && (x.judged || 0) > 0.3 && core.every((w) => (x.terms || terms(x.text)).includes(w)) && (!facetWords || facetWords.test(`${x.section || ''} ${x.text}`)))
+                    .sort((x, y) => (y.judged || 0) - (x.judged || 0));
+                const last = mine[mine.length - 1];
+                let n = have;
+                for (const x of more) {
+                    if (n >= 0.85 * share) break;
+                    if (last.chosen.some((y) => alike(y, { terms: x.terms || terms(x.text) }) > 0.6)) continue;
+                    last.chosen.push({ ...x, section: '' });
+                    n += length(x);
+                }
+                last.words = last.chosen.reduce((v, x) => v + length(x), 0);
             }
             if (!opened) {
                 missing.push(part.gap || part.head);
