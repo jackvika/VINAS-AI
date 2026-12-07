@@ -115,7 +115,8 @@
                     continue;
                 }
                 const copy = node.cloneNode(true);
-                copy.querySelectorAll('sup').forEach((x) => x.remove());
+                // The source numbers and the buttons to mark a line are not part of what is said.
+                copy.querySelectorAll('sup, .mark').forEach((x) => x.remove());
                 const text = copy.textContent.replace(/\s+/g, ' ').trim();
                 const list = node.tagName === 'LI' ? [text] : Ask.sentencesOf(text);
                 block++;
@@ -334,6 +335,13 @@
         checks['no namesake and no field of study'] = !/video game|region of intense study/.test(made) && /Nonprogrammed decisions: Decisions that are novel|Non-programmed decisions address new, unusual/.test(made);
         // The class notes' table of differences, row by row.
         checks['the differences of the notes, row by row'] = /Frequency - Programmed decisions: Occur regularly/.test(made) && /Management level - /.test(made);
+        // A line marked wrong is left out when the question is asked again (here kept in the browser, not the shared table).
+        const button = by('answer-body').querySelector('p .mark');
+        const marked = button && button.previousElementSibling ? button.previousElementSibling.textContent : '';
+        if (button) button.click();
+        await sleep(300);
+        await ask('What is decision making? Explain the steps in the rational decision-making process with suitable business examples. Distinguish between programmed and non-programmed decisions. (15 marks)');
+        checks['a line marked wrong is left out next time'] = Boolean(marked) && made.includes(marked) && !by('answer-text').value.includes(marked) && by('answer-body').querySelectorAll('.mark').length > 3;
         result.page = checks;
         result.answers = { page: Object.entries(checks).map(([k, v]) => `${v ? 'ok  ' : 'FAIL'}  ${k}`).join('\n') };
     }

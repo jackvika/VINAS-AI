@@ -80,6 +80,11 @@ header p { margin: 10px 0 0; max-width: 62ch; color: var(--muted); }
 #answer-body p { margin: 8px 0 14px; }
 #answer-body sup { font: .72rem var(--sans); line-height: 0; }
 #answer-body sup a { text-decoration: none; }
+/* The button that marks a line of an answer as wrong: quiet until the line is pointed at, and never copied with the text. */
+#answer-body .mark { margin-left: 2px; padding: 0 4px; font: .72rem var(--sans); line-height: 1.2; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; opacity: .25; user-select: none; -webkit-user-select: none; }
+#answer-body p:hover .mark, #answer-body li:hover .mark, #answer-body .mark:focus-visible { opacity: 1; border-color: var(--line); }
+#answer-body .mark:disabled { opacity: 1; cursor: default; }
+#answer-body .marked { text-decoration: line-through; color: var(--muted); }
 #sources li { padding: 3px 0; overflow-wrap: anywhere; }
 #sources li:target { background: var(--mark); border-radius: 4px; }
 

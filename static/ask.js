@@ -209,8 +209,11 @@ const Ask = (() => {
                 out.push({ text: line, section, place: out.length, page, item: true, intro, block, area });
             }
         }
-        return out;
+        // A line readers marked wrong for this topic is not read at all (static/feedback.js).
+        return BLOCKED.size ? out.filter((x) => !BLOCKED.has(Feedback.norm(x.text))) : out;
     }
+    // The lines marked wrong for the topic of the answer being made.
+    let BLOCKED = new Set();
 
     const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -1422,7 +1425,17 @@ const Ask = (() => {
     /** How long the answer should be: what was asked for, or what the command needs. */
     const lengthOf = (query, size) => size || (query.told ? query.words : { define: 130, compare: 260, 'short-note': 150 * Math.max(1, query.parts.length) }[query.command] || query.words);
 
-    async function answer(question, lang, size, { format = 'plain', books = null, subject = '', known = null, before = '', query = null } = {}) {
+    /** An answer, without the lines readers marked wrong for its topic (blocked, from Feedback.blocked). */
+    async function answer(question, lang, size, options = {}) {
+        BLOCKED = options.blocked instanceof Set ? options.blocked : new Set();
+        try {
+            return await answerOf(question, lang, size, options);
+        } finally {
+            BLOCKED = new Set();
+        }
+    }
+
+    async function answerOf(question, lang, size, { format = 'plain', books = null, subject = '', known = null, before = '', query = null } = {}) {
         // A question on the course comes as a structured query, and its text is not read again.
         const asks = query && query.course && lang !== 'hi' ? asksOf(query) : null;
         if (asks && asks.length) size = lengthOf(query, size);
@@ -2089,6 +2102,9 @@ const Ask = (() => {
         return node;
     };
 
+    /** The topic under which a mark on a line is kept: the first part of the question as it was read. */
+    const topicKey = (query, question) => (query && Array.isArray(query.parts) && query.parts.length && query.parts[0].topic ? query.parts[0].topic : question);
+
     /** A source number that jumps to the source. */
     const cite = (n) => {
         const sup = el('sup');
@@ -2437,7 +2453,22 @@ const Ask = (() => {
                 block = s.block;
                 const spot = s.item ? el('li') : home;
                 const text = Ask.british(s.text);
-                spot.append(text);
+                if (typeof Feedback === 'object') {
+                    // Each line can be marked wrong for this question: it is then left out of later answers on the topic.
+                    const said = el('span', text);
+                    const wrong = el('button', '✗');
+                    wrong.type = 'button';
+                    wrong.className = 'mark';
+                    wrong.title = 'Wrong for this question: leave this line out of later answers on this topic';
+                    wrong.setAttribute('aria-label', 'Mark this line as wrong');
+                    wrong.addEventListener('click', async () => {
+                        wrong.disabled = true;
+                        said.classList.add('marked');
+                        const kept = await Feedback.mark({ topic: topicKey(result.query, question), question, sentence: s.text, source: s.page.url || s.page.title || '', verdict: -1 });
+                        wrong.textContent = kept ? 'marked' : 'not saved';
+                    });
+                    spot.append(said, ' ', wrong);
+                } else spot.append(text);
                 if (s.item) {
                     home.append(spot);
                     lines.push(`- ${text}`);
@@ -2650,7 +2681,10 @@ const Ask = (() => {
             const known = english ? await speller() : null;
             const query = given || (english && typeof Parse === 'object') ? given || Parse.query(question, { known, before: last, subject: subject ? subject.code : '' }) : null;
             const guess = !subject && query && query.course ? subjects.get(query.code) || null : null;
-            const result = await Ask.answer(question, by('lang').value, Ask.SIZES[by('size').value] || 0, { known, query, before: last, format: by('format').value, books: subject ? subject.books : guess ? guess.books : null, subject: subject ? subject.title : '' });
+            // The lines readers marked wrong for this topic stay out.
+            if (typeof Feedback === 'object') await Feedback.load();
+            const blocked = typeof Feedback === 'object' ? Feedback.blocked(topicKey(query, question)) : new Set();
+            const result = await Ask.answer(question, by('lang').value, Ask.SIZES[by('size').value] || 0, { known, query, before: last, format: by('format').value, books: subject ? subject.books : guess ? guess.books : null, subject: subject ? subject.title : '', blocked });
             result.query = query;
             if (result.parts.length && result.sure) last = query && query.course && query.parts.length ? query.parts[query.parts.length - 1].topic : coreName(result);
             if (result.parts.length) show(question, result);
