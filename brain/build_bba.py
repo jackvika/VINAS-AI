@@ -9,7 +9,6 @@ import json
 import re
 import sys
 
-from pypdf import PdfReader
 
 LOAD = r'\d ?L ?: ?\d ?T ?: ?\d ?P'
 HEAD = re.compile(rf'^ ?(?:((?:CC|AEC|MDE|VAC|SEC) ?\d{{3}}|DSE ?[–-]? ?[A-Za-z]+ ?[–-]? ?\d+)\s*)(.*)$')
@@ -36,17 +35,20 @@ IKS = {'code': 'MDE101', 'title': 'Indian Knowledge System', 'group': 'Semester 
 BOOKS = [
     (r'english|language|media literacy', ['writing-guide']),
     (r'environment(?:al)? science|constitution|knowledge system|health|yoga|sports|geo politics', []),
-    (r'marketing|consumer|retail|sales|brand|advertis|media', ['principles-marketing', 'introduction-business']),
+    (r'digital marketing|social media|online marketing', ['open-digital-marketing', 'open-marketing', 'principles-marketing', 'introduction-business']),
+    (r'e-?commerce|e-?business|electronic', ['open-ecommerce', 'open-digital-marketing', 'foundations-information-systems', 'introduction-business']),
+    (r'consumer', ['open-consumer', 'open-marketing', 'principles-marketing', 'introduction-business']),
+    (r'marketing|retail|sales|brand|advertis|media', ['principles-marketing', 'open-marketing', 'open-consumer', 'open-business', 'introduction-business']),
     (r'econom', ['notes-answers-economics', 'notes-economics', 'epg-economics', 'principles-economics-3e', 'introduction-business']),
     (r'legal|\blaw', ['notes-answers-business-law', 'notes-business-law', 'business-law-i-essentials-2e', 'business-ethics', 'introduction-intellectual-property', 'introduction-business']),
     (r'ethic|governance|sustainab', ['business-ethics', 'introduction-business', 'principles-management', 'principles-finance-2e']),
-    (r'entrepreneur|startup|design thinking|family business', ['entrepreneurship', 'introduction-business']),
+    (r'entrepreneur|startup|design thinking|family business', ['entrepreneurship', 'introduction-business', 'open-business']),
     (r'data analytics|visuali', ['principles-data-science', 'introductory-business-statistics-2e', 'introduction-business']),
     (r'statistic|research|analytics|decision models', ['introductory-business-statistics-2e', 'introduction-business']),
     (r'information system|\bmis\b|emerging technolog|enterprise system', ['foundations-information-systems', 'principles-management', 'introduction-business']),
     (r'human behaviour|behaviour and organi', ['organizational-behavior', 'psychology-2e', 'principles-management', 'introduction-business']),
     (r'behavio(?:u)?ral finance', ['organizational-behavior', 'principles-management', 'introduction-business']),
-    (r'human|behavio|hrd|hrm|\bhr\b|training|negotiat|team|compensation|coaching|talent|employee|organizational development|performance', ['hrm-intro', 'hrm-beginning', 'organizational-behavior', 'principles-management', 'introduction-business']),
+    (r'human|behavio|hrd|hrm|\bhr\b|training|negotiat|team|compensation|coaching|talent|employee|organizational development|performance', ['hrm-intro', 'open-hrm', 'hrm-beginning', 'organizational-behavior', 'principles-management', 'introduction-business']),
     (r'business environment', ['notes-answers-economics', 'notes-economics', 'epg-economics', 'principles-economics-3e', 'introduction-business', 'principles-management', 'business-ethics']),
     (r'international financial', ['principles-finance-2e', 'introduction-business', 'principles-economics-3e']),
     (r'international accounting', ['ind-as', 'principles-financial-accounting', 'accounting-principles', 'introduction-business']),
@@ -58,7 +60,8 @@ BOOKS = [
     (r'communication', ['notes-answers-communication', 'notes-communication', 'writing-guide', 'organizational-behavior', 'principles-management', 'introduction-business']),
     (r'principles (?:and practices? )?of management', ['notes-answers-management', 'notes-management', 'epg-management', 'principles-management', 'introduction-business', 'organizational-behavior']),
     (r'operations|supply chain|logistics|quality management|decision models', ['epg-operations', 'principles-management', 'introduction-business', 'organizational-behavior']),
-    (r'', ['epg-management', 'principles-management', 'introduction-business', 'organizational-behavior']),
+    (r'strategic management', ['open-strategy', 'epg-management', 'principles-management', 'introduction-business']),
+    (r'', ['epg-management', 'principles-management', 'introduction-business', 'organizational-behavior', 'open-business']),
 ]
 
 
@@ -123,6 +126,7 @@ def topics(t):
 
 
 def main(pdf, target):
+    from pypdf import PdfReader
     lines = []
     for page in PdfReader(pdf).pages:
         for line in (page.extract_text() or '').split('\n'):
@@ -212,5 +216,19 @@ def on_list(s):
     return bool(re.search(r'\d \d \d \d$', s))
 
 
+def books_only(target):
+    """Gives each subject of static/bba.json its books again from BOOKS, without the curriculum PDF; a book the file already
+    gives a subject and BOOKS does not stays, at the end."""
+    data = json.load(open(target, encoding='utf-8'))
+    for c in data['courses']:
+        new = next(b for p, b in BOOKS if re.search(p, c['title'].lower()))
+        c['books'] = new + [b for b in c['books'] if b not in new]
+        print(f"{c['code']:8s} {c['title'][:60]:60s} {c['books'][:2]}")
+    json.dump(data, open(target, 'w', encoding='utf-8', newline='\n'), ensure_ascii=False, separators=(',', ':'))
+
+
 if __name__ == '__main__':
+    if sys.argv[1] == '--books':     # python brain/build_bba.py --books static/bba.json
+        books_only(sys.argv[2])
+        sys.exit()
     main(*sys.argv[1:3])

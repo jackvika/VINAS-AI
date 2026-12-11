@@ -305,7 +305,7 @@ const Ask = (() => {
      */
     // India first: the course's own notes, then the Indian books (e-PG Pathshala, the Ind AS), and only then the American
     // textbooks, which stand with Wikipedia.
-    const PRIORITY = [[/^notes-answers-/, 1.25], [/^notes-/, 1.2], [/^(?:epg-|ind-as$)/, 1.15], [/./, 1]];
+    const PRIORITY = [[/^notes-answers-/, 1.25], [/^notes-/, 1.2], [/^(?:epg-|ind-as$)/, 1.15], [/^open-/, 0.95], [/./, 1]];
     // Countries whose own law or economy an encyclopedia page may be about.
     const ABROAD = /\b(?:United Kingdom|England and Wales|Parliament of the United Kingdom|Scotland|United States|U\.S\. (?:law|federal|state)|Congress|Australia|Australian|Canada|Canadian|New Zealand|Ireland|Irish|Singapore|Hong Kong|South Africa|Pakistan|Bangladesh|Sri Lanka|Nigeria|Kenya|Malaysia)\b/;
     // A sentence set in India (its law, money, regulators, companies) says more to a BBA student in India.
@@ -1381,6 +1381,38 @@ const Ask = (() => {
         functions: ['roles', 'elements'], types: ['kinds', 'forms'], factors: ['determinants', 'causes'], importance: ['significance', 'benefits'],
         objectives: ['aims', 'purposes'], effects: ['impact', 'consequences'], principles: ['rules', 'guidelines'],
     };
+    // The concept map (static/concepts.json, made by brain/build_concepts.py from the books' headings): what each concept of the
+    // course is made of ("directing": supervision, leadership, motivation, communication), and what it is a part of.
+    let CONCEPTS = {};
+    const keyOf = (t) => String(t).toLowerCase().replace(/’/g, "'").replace(/organis/g, 'organiz').replace(/direction/g, 'directing')
+        .replace(/\s*\(.*?\)|[^a-z0-9' &-]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:the|an?) /, '').replace(/(?<=[a-z]{3})s$/, '');
+    const KIND_NAMES = { parts: 'parts', elements: 'elements', functions: 'functions', types: 'types', techniques: 'techniques', principles: 'principles', levels: 'levels', steps: 'stages', barriers: 'barriers', theories: 'theories', sources: 'sources', models: 'models', skills: 'skills', scope: 'areas' };
+    /** What a concept is made of, by kind: the map's lists, and the lists of ITEMS where the map has none of that kind. */
+    function partsOf(topic) {
+        const out = { ...((CONCEPTS[keyOf(topic)] || {}).parts || {}) };
+        for (const kind of ['elements', 'functions', 'types', 'levels', 'principles']) {
+            if (out[kind]) continue;
+            const entry = ITEMS.find(([pattern]) => pattern.test(`${kind} of ${topic}`));
+            if (entry && entry[2].length >= 2) out[kind] = entry[2].map((x) => x[0]);
+        }
+        return out;
+    }
+    /** How one concept is a part of another: the kind of part ("elements") and the others of that kind; null where the map has no link. */
+    function linkOf(part, whole) {
+        const k = keyOf(part);
+        const all = partsOf(whole);
+        // The others of every list it is in ("elements" in one book, the sections of a chapter in another), its kind from the first.
+        const kinds = Object.keys(all).sort((a, b) => (a === 'parts') - (b === 'parts')).filter((kind) => all[kind].some((x) => keyOf(x) === k));
+        if (!kinds.length) return null;
+        const others = [];
+        for (const kind of kinds) for (const x of all[kind]) if (keyOf(x) !== k && !others.some((y) => keyOf(y) === keyOf(x))) others.push(x);
+        return { kind: kinds[0], others };
+    }
+    /** The concepts that a concept is a part of, by the map. */
+    const parentsOf = (topic) => ((CONCEPTS[keyOf(topic)] || {}).in || []).map(([k]) => (CONCEPTS[k] || {}).name || k).filter((x, i, all) => x.split(' ').length <= 4 && all.indexOf(x) === i);
+    function teach({ concepts } = {}) {
+        if (concepts && typeof concepts === 'object') CONCEPTS = concepts;
+    }
     const HEADS = { features: ['characteristics', 'Characteristics'], types: ['types', 'Types'], importance: ['importance', 'Importance'], objectives: ['objectives', 'Objectives'], principles: ['principles', 'Principles'], functions: ['functions', 'Functions'], advantages: ['advantages', 'Advantages'], limitations: ['disadvantages', 'Limitations'], factors: ['factors', 'Factors'], scope: ['scope', 'Scope'], effects: ['effects', 'Effects'] };
     /** The parts of a structured query as questions for the sources, each with its heading and its share of the words. */
     function asksOf(query) {
@@ -1398,7 +1430,7 @@ const Ask = (() => {
             else if (p.facet === 'comparison') Object.assign(one, { q: `Difference between ${p.sides[0]} and ${p.sides[1]}`, head: `Difference between ${p.sides[0]} and ${p.sides[1]}`, compare: true });
             else if (p.facet === 'relationship') Object.assign(one, { q: `Explain the relationship between ${t}`, head: `Relationship between ${t}` });
             // "its role in converting static plans into dynamic human performance": how the topic does that one thing.
-            else if (p.facet === 'role') Object.assign(one, p.within ? { q: `How does ${t} help in ${p.within}?`, head: `Role of ${t} in ${p.within}`, gap: `role of ${t} in ${p.within}` } : { q: `Explain the role of ${t}`, head: `Role of ${t}` });
+            else if (p.facet === 'role') Object.assign(one, p.within ? { q: `How does ${t} help in ${p.within}?`, head: `Role of ${t} in ${p.within}`, gap: `role of ${t} in ${p.within}`, within: p.within } : { q: `Explain the role of ${t}`, head: `Role of ${t}` });
             else if (p.facet === 'definition') Object.assign(one, { q: `What is ${t}`, head: `Meaning of ${t}`, defines: true });
             else if (p.facet === 'relevance') Object.assign(one, { q: `Are ${t} still relevant and practical today? Criticism and modern relevance of ${t}`, head: `Relevance of ${t} today`, gap: `relevance of ${t} today` });
             else if (p.facet === 'process') Object.assign(one, { q: /^(?:process|procedure)$/.test(p.word || '') ? `Explain the ${p.word} of ${t}` : /^stages?$/.test(p.word || '') ? `What are the stages of ${t}` : `What are the steps in ${/process$/i.test(t) ? `the ${t}` : t}`, head: `Process of ${t.replace(/\s+process$/i, '')}`, aspect: 'process' });
@@ -1529,6 +1561,17 @@ const Ask = (() => {
                     }
                 }
             }
+            // Still not found: a person thinks of what the topic is a part of (supervision, of directing) and looks for it there.
+            // Not for advantages or limitations: what the wider concept says is good or bad is not said of this one.
+            if ((!got.parts.length || !got.sure) && lang !== 'hi' && part.topic && part.q && !part.claim && !part.statement && !FACET_SAYS[part.facet] && !['relevance', 'comparison'].includes(part.facet)) {
+                for (const parent of parentsOf(part.topic).slice(0, 2)) {
+                    const again = await find(long(`${part.q.replace(/\?\s*$/, '')} in ${parent}`), lang, share, books, pool, subject, { about: asks ? part.topic : '', facet: part.facet || '', aspect: part.aspect ? part.aspect[0] : '' });
+                    if (again.parts.length && again.sure && speaksOfFacet(again)) {
+                        got = again;
+                        break;
+                    }
+                }
+            }
             if (!first) first = got;
             const placeOf = () => (part.head === 'Conclusion' ? 'Conclusion' : `${format === 'exam' ? `${out.filter((p) => p.head && p.head !== 'Conclusion').length + 1}. ` : ''}${part.head}`);
             // A part with no sure text still has its heading, and says so, in its own place.
@@ -1594,6 +1637,19 @@ const Ask = (() => {
             // A role is played through the topic's elements ("directing turns plans into performance through supervision,
             // leadership, motivation and communication"): a line on each, where the topic has such a list, and an example when the
             // answer has none yet.
+            // Where the concept map knows the topic as a part of what it plays its role in ("motivation", of directing), one
+            // line says so, with the other parts.
+            const link = opened && part.facet === 'role' && part.within && lang !== 'hi' ? linkOf(part.topic, part.within) : null;
+            if (link) {
+                const low = (t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+                const others = link.others.slice(0, 6).map(low);
+                const named = others.length > 1 ? `${others.slice(0, -1).join(', ')} and ${others[others.length - 1]}` : others[0];
+                const note = `${part.topic[0].toUpperCase()}${part.topic.slice(1)} is one of the ${KIND_NAMES[link.kind] || 'parts'} of ${part.within}${named ? `, along with ${named}` : ''}.`;
+                // It opens the part, before what the sources say.
+                const at = out.findIndex((p) => p.head && p.head.replace(/^\d+\.\s*/, '') === part.head);
+                if (at >= 0 && !out[at].note) out[at] = { ...out[at], note };
+                else out.push({ head: '', sub: '', chosen: [], cover: 1, wanted: 1, words: 0, note });
+            }
             if (opened && part.facet === 'role' && lang !== 'hi') {
                 const entry = ITEMS.find(([pattern]) => pattern.test(`elements of ${part.topic}`));
                 if (entry && entry[2].length <= 6 && readerReady()) {
@@ -2137,7 +2193,7 @@ const Ask = (() => {
         return { asked, parts: got.chosen.length ? [{ head: '', ...got }] : [], size, told, sure: !off && sure(asked, got) };
     }
 
-    return { ITEMS, NATURAL, SIZES, answer, british, asksOf, clean, leans, coreOf, exam, onTopic, judge, shape, calculate, choose, pickTitles, rank, read, sentencesOf, sure, understand, wish };
+    return { ITEMS, NATURAL, SIZES, answer, british, teach, partsOf, linkOf, parentsOf, asksOf, clean, leans, coreOf, exam, onTopic, judge, shape, calculate, choose, pickTitles, rank, read, sentencesOf, sure, understand, wish };
 })();
 
 (() => {
@@ -2627,8 +2683,9 @@ const Ask = (() => {
                 group.append(option);
                 subjects.set(c.code, c);
             }
-            const [glossary, statements, made, terms] = await Promise.all(['static/glossary.json', 'static/statements.json', 'static/prepared.json', 'static/terms.json'].map(async (path) => (await fetch(path, { credentials: 'same-origin' })).json()));
+            const [glossary, statements, made, terms, concepts] = await Promise.all(['static/glossary.json', 'static/statements.json', 'static/prepared.json', 'static/terms.json', 'static/concepts.json'].map(async (path) => (await fetch(path, { credentials: 'same-origin' })).json()));
             if (typeof Parse === 'object') Parse.teach({ bba, glossary, statements, terms });
+            Ask.teach({ concepts });
             hand = made;
         } catch { /* the page works without them */ }
     };
