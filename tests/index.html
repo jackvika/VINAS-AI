@@ -111,6 +111,23 @@ function run() {
         const w = Ask.worked(q);
         check('worked', q, v, w ? w.value : null);
     }
+    for (const [q, cls] of [['Which management function is primarily concerned with monitoring organizational performance, comparing actual results against planned standards, and taking corrective action?', 'management function'],
+        ['Which level of management is responsible for day-to-day supervision of workers?', 'level of management'], ['Which concept assumes that the business will continue to operate for the foreseeable future?', 'concept'],
+        ['The process of setting objectives and deciding in advance the course of action to achieve them is called', ''],
+        ['What are the functions of management?', null], ['What is controlling?', null], ['Which is better, planning or controlling?', null], ['Explain the levels of management.', null]]) {
+        const w = Ask.whichAsk(q);
+        check('which', q, cls, w ? w.cls : null);
+    }
+    {
+        const terms = { controlling: [['Controlling', 'The process of monitoring performance, comparing actual results with planned standards, and taking corrective action where necessary.', 'notes-management', '', 'Glossary', '']],
+            planning: [['Planning', 'The managerial function that involves setting objectives and determining courses of action to achieve organisational goals.', 'notes-management', '', 'Glossary', '']],
+            staffing: [['Staffing', 'The managerial function is concerned with recruiting, selecting, training, and placing suitable individuals in organisational roles.', 'notes-management', '', 'Glossary', '']],
+            budget: [['Budget', 'A plan of income and spending for a period, used to compare actual results.', 'notes-accounting', '', 'Glossary', '']] };
+        const pick = (q, wide) => { const got = Ask.pickTerm(Ask.whichAsk(q), terms, wide); return got && got.list.length ? got.list[0].term : null; };
+        check('which name', 'controlling', 'Controlling', pick('Which management function is concerned with monitoring performance, comparing actual results against standards and taking corrective action?'));
+        check('which name', 'staffing, no item of the list', 'Staffing', pick('Which management function is concerned with recruiting, selecting, training and placing people?', true));
+        check('which name', 'planning, called', 'Planning', pick('The function of setting objectives and determining courses of action to achieve goals is called'));
+    }
     check('sentences', '', ['Dr. A. Smith met Mr. Hill in the U.S. capital on Monday.', 'He left at once for his own home.'], Ask.sentencesOf('Dr. A. Smith met Mr. Hill in the U.S. capital on Monday. He left at once for his own home. Too short. {\\displaystyle x} is not a sentence at all.'));
     const page = (title, text, order = 0) => ({ title, text, order, url: 'https://en.wikipedia.org/wiki/' + title });
     const leaf = page('Photosynthesis', 'Photosynthesis is the process by which plants turn light into chemical energy.\nIt was discovered over many years by several people.\n\n== Stages ==\nPhotosynthesis has two stages, the light reactions and the Calvin cycle.\nThe stages are:\nLight-dependent reactions\nCalvin cycle\n\n== History ==\nJan Ingenhousz showed in 1779 that light is needed for photosynthesis.\n\n== References ==\nSmith wrote a book about photosynthesis that nobody should see here.');

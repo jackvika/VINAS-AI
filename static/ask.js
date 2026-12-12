@@ -1594,6 +1594,116 @@ const Ask = (() => {
         });
     }
 
+    // ---- "Which management function is concerned with ...?": a name to find from what it does ----
+
+    const CLASS = '(?:functions?|levels?|principles?|skills?|theor(?:y|ies)|concepts?|types?|elements?|stages?|roles?|styles?|approach(?:es)?|schools?|methods?|techniques?|tools?|components?|process(?:es)?|terms?|accounts?|ratios?|costs?|markets?|curves?|laws?|statements?|documents?|structures?|plans?|decisions?|needs?|policy|policies|systems?|forms?|kinds?|rights?|duties|contracts?|goods|assets?|liabilit(?:y|ies)|budgets?|reports?|channels?|barriers?|motivators?|factors?|activit(?:y|ies)|branch|branches|aspects?|areas?|strateg(?:y|ies)|organi[sz]ations?|leaders?|managers?)';
+    const DOES = '(?:is|are|was|were|refers? to|deals? with|involves?|means|describes?|focuses on|ensures?|measures?|shows?|helps?|includes?|relates? to|concerns?|assumes?|records?|has|have|says|states?|explains?|divides?|holds?|believes?|stresses|emphasi[sz]es|provides?|requires?|determines?|studies|analy[sz]es|consists? of|contains?|keeps?|gives?|allows?|uses?|aims? (?:at|to)|seeks? to|tries to|occurs?|arises?|happens?|takes? place|exists?|treats?|regards?|sees?|views?)';
+    /** The class a "which" question names and what it says of the thing, or null when it is no such question. */
+    function whichAsk(text) {
+        const q = String(text).replace(/^\s*(?:q\.?\s*)?\d{1,2}\s*[.)]\s*/i, '').replace(/\s+/g, ' ').trim().replace(/[?:.]+$/, '');
+        let cls = '';
+        let said = '';
+        const which = new RegExp(`^(?:which|what|name the|identify the)\\s+(?:one\\s+)?(?:of the following\\s+)?((?:[\\p{L}'-]+\\s+){0,3}?${CLASS})\\b((?:\\s+of\\s+(?:the\\s+)?[\\p{L}'-]+){0,2})\\s+${DOES}\\s+(.{12,})$`, 'iu').exec(q);
+        if (which && !/^(?:which|what)\s+(?:is|are)\b/i.test(q)) [cls, said] = [`${which[1]}${which[2]}`.trim(), which[3]];
+        const called = !which && /^(?:the\s+)?(.{15,}?)\s+(?:is|are)\s+(?:called|known as|termed|referred to as|named)\s*(?:_+|\.{2,}|…)?$/i.exec(q);
+        if (called) said = called[1];
+        const blank = !which && !called && /^(?:_{2,}|\.{3,}|…)\s*(?:is|are|refers to|means)\s+(.{12,})$/i.exec(q);
+        if (blank) said = blank[1];
+        said = said.replace(/^(?:(?:primarily|mainly|chiefly|largely|basically|most(?:ly)?|directly)\s+)?(?:concerned with|responsible for|related to|associated with|used (?:for|to)|known for|defined as|about)\s+/i, '');
+        const content = said.split(/\s+/).filter((w) => w.length > 3 && !STEMLESS.test(w));
+        return content.length >= 3 ? { cls, said, q } : null;
+    }
+    const STEMLESS = /^(?:that|this|with|from|into|their|there|which|where|when|what|while|them|they|then|than|have|been|being|were|also|only|such|very|more|most|other|others|some|each|both|does|done|make|made|over|under|between|about|among|whose|whom|whether|would|should|could|organisation|organization|organisational|organizational|management|business|process|activity|activities|function|primarily|mainly|concerned|involves|involving|refers)$/i;
+    const nameStem = (w) => w.toLowerCase().replace(/[^a-z]/g, '').slice(0, 5);
+    const nameStems = (t) => [...new Set(String(t).split(/[^A-Za-z]+/).filter((w) => w.length > 3 && !STEMLESS.test(w)).map(nameStem))];
+    let NAME_IDF = null;
+    /**
+     * The terms whose meaning says most nearly what was said, best first: a name found from what it does. A class with a list
+     * of its own ("management function": the functions of management) favours the items of that list, which are also the
+     * others to rule out.
+     */
+    function pickTerm(which, terms_, wide = false) {
+        if (!NAME_IDF || NAME_IDF.terms !== terms_) {
+            const df = new Map();
+            let n = 0;
+            for (const list of Object.values(terms_)) for (const m of list) {
+                n++;
+                for (const s of nameStems(m[1])) df.set(s, (df.get(s) || 0) + 1);
+            }
+            NAME_IDF = { terms: terms_, of: (s) => Math.log(1 + n / (1 + (df.get(s) || 0))) };
+        }
+        const want = nameStems(which.said);
+        const all = want.reduce((n, s) => n + NAME_IDF.of(s), 0);
+        if (!all) return null;
+        const phrase = which.cls.toLowerCase();
+        const list = phrase && !wide ? ITEMS.find(([re]) => re.test(`${phrase.replace(/s$/, '')}s`) || re.test(phrase) || re.test(phrase.replace(/^(\S+)\s+(\S+?)s?$/, '$2s of $1'))) : null;
+        const items = list ? list[2].map((x) => [x[0], ...((x[4] && x[4].aliases) || [])].map((y) => y.toLowerCase())) : [];
+        const head = phrase.split(/\s+/).pop().replace(/(?:ies)$/, 'y').replace(/s$/, '');
+        const named = new Set(nameStems(which.said));
+        const out = [];
+        // When the class has a list of its own, the answer is one of its items: each with what the dictionary says of it
+        // and the words that go with it.
+        const pool = list ? list[2].map((x, i) => {
+            const names = [x[0], ...((x[4] && x[4].aliases) || [])];
+            const meanings = names.flatMap((y) => terms_[y.toLowerCase()] || terms_[y.toLowerCase().replace(/z/g, 's')] || []);
+            return [x[0].toLowerCase(), [...meanings, [x[0], `${x[1]} ${((x[4] && x[4].keywords) || []).join(' ')}`, 'items', '', '', '']], i];
+        }) : Object.entries(terms_);
+        for (const [key, meanings, at] of pool) {
+            if (key.length < 3 || /^\d|^(?:sl|no|page|unit|chapter)\b/.test(key)) continue;
+            // A term that the question itself names is not what it asks for.
+            const own = nameStems(key);
+            if (own.length && own.every((s) => named.has(s))) continue;
+            let best = null;
+            for (const m of meanings) {
+                const have = new Set(nameStems(m[1]));
+                const hit = want.filter((s) => have.has(s)).reduce((n, s) => n + NAME_IDF.of(s), 0) / all;
+                const v = hit + (/^notes/.test(m[2]) ? 0.03 : 0);
+                if (!best || v > best.v) best = { v, meaning: m };
+            }
+            if (!best || best.v < 0.2) continue;
+            const item = list ? at : -1;
+            // What is shown is a meaning from a source, not the words that go with an item.
+            if (best.meaning[2] === 'items') best.meaning = meanings.find((m) => m[2] !== 'items') || [list[2][at][0], '', '', '', '', ''];
+            // A term named for its class ("going concern concept") fits a question about a concept best.
+            const inName = head && new RegExp(`\\b${head.slice(0, 5)}`, 'i').test(best.meaning[0]);
+            const kin = inName ? 0.12 : 0;
+            out.push({ term: list ? list[2][at][0] : best.meaning[0], key, meaning: best.meaning, lexical: best.v, score: best.v + kin, item, names: items[at] || [key], inName });
+        }
+        out.sort((a, b) => b.score - a.score);
+        return { list: out.slice(0, 8), items: list ? list[2].map((x, i) => ({ name: x[0], names: items[i] })) : [], listed: Boolean(list) };
+    }
+    /** The answer to a "which" question: the name, what it means, and why the others of its kind are not it. */
+    async function identify(which, judge = null) {
+        const terms_ = await dictionary();
+        let got = pickTerm(which, terms_);
+        // An answer that is no item of the list ("staffing" is no function in the books' four) is looked for among all terms.
+        if (got && got.listed && (!got.list.length || got.list[0].lexical < 0.25)) got = pickTerm(which, terms_, true);
+        if (!got || !got.list.length) return null;
+        let list = got.list;
+        if (judge) {
+            try {
+                const p = await judge.score(which.q, list.map((x) => `${x.term}: ${x.meaning[1]}`));
+                list = list.map((x, i) => ({ ...x, score: x.score + 0.5 * (p[i] || 0) })).sort((a, b) => b.score - a.score);
+            } catch {
+                // The words alone decide.
+            }
+        }
+        const [first, second] = list;
+        // Among the items of a list the best of them is enough; among all terms it must stand well clear of the next.
+        const sure = got.listed ? first.lexical >= 0.25 && (!second || first.score - second.score >= 0.05) : first.lexical >= (first.inName || !which.cls ? 0.45 : 0.7) && (!second || first.score - second.score >= 0.08);
+        if (!sure) return null;
+        const from = first.meaning[4] || '';
+        if (got.listed && first.meaning[0] && first.meaning[2] !== 'items') first.term = first.meaning[0];
+        const lines = [`Answer: ${first.term}`, ...(first.meaning[1] ? [`${first.term}: ${first.meaning[1]}${from ? ` (${from})` : ''}`] : [])];
+        const told = [];
+        for (const x of got.items.filter((y, i) => i !== first.item)) {
+            const m = x.names.map((y) => (terms_[y] || terms_[y.replace(/z/g, 's')] || [])[0]).find(Boolean);
+            if (m) told.push(`${x.name}: ${m[1].replace(/^(.{20,160}?[.;]).*$/, '$1')}`);
+        }
+        if (told.length) lines.push(`Why not the others of its kind: ${told.join(' ')}`);
+        return { term: first.term, lines, list };
+    }
+
     /** An answer, without the lines readers marked wrong for its topic (blocked, from Feedback.blocked). */
     async function answer(question, lang, size, options = {}) {
         BLOCKED = options.blocked instanceof Set ? options.blocked : new Set();
@@ -2298,7 +2408,7 @@ const Ask = (() => {
         return { asked, parts: got.chosen.length ? [{ head: '', ...got }] : [], size, told, sure: !off && sure(asked, got) };
     }
 
-    return { ITEMS, NATURAL, SIZES, answer, british, teach, partsOf, linkOf, parentsOf, asksOf, clean, leans, coreOf, exam, onTopic, judge, shape, calculate, worked, choose, pickTitles, rank, read, sentencesOf, sure, understand, wish };
+    return { ITEMS, NATURAL, SIZES, answer, british, teach, partsOf, linkOf, parentsOf, asksOf, clean, leans, coreOf, exam, onTopic, judge, shape, calculate, worked, whichAsk, pickTerm, identify, choose, pickTitles, rank, read, sentencesOf, sure, understand, wish };
 })();
 
 (() => {
@@ -2899,12 +3009,22 @@ const Ask = (() => {
             const english = by('lang').value !== 'hi';
             if (english && typeof Judge === 'object' && Judge.ready() && typeof Book === 'object') await Book.load(subject && subject.books.length ? subject.books : undefined);
             const known = english ? await speller() : null;
-            const query = given || (english && typeof Parse === 'object') ? given || Parse.query(question, { known, before: last, subject: subject ? subject.code : '' }) : null;
+            // "Which management function is concerned with ...?" asks for a name: it is given first, and the answer is on it.
+            let asked = question;
+            const which = english && !given ? Ask.whichAsk(question) : null;
+            const named = which ? await Ask.identify(which, typeof Judge === 'object' && Judge.ready() ? Judge : null) : null;
+            if (named) {
+                by('sum').textContent = named.lines.join('\n');
+                by('sum').style.whiteSpace = 'pre-line';
+                by('sum').hidden = false;
+                asked = `What is ${named.term.toLowerCase()}? Explain it.`;
+            }
+            const query = given || (english && typeof Parse === 'object') ? given || Parse.query(asked, { known, before: last, subject: subject ? subject.code : '' }) : null;
             const guess = !subject && query && query.course ? subjects.get(query.code) || null : null;
             // The lines readers marked wrong for this topic stay out.
             if (typeof Feedback === 'object') await Feedback.load();
             const blocked = typeof Feedback === 'object' ? Feedback.blocked(topicKey(query, question)) : new Set();
-            const result = await Ask.answer(question, by('lang').value, Ask.SIZES[by('size').value] || 0, { known, query, before: last, format: by('format').value, books: subject ? subject.books : guess ? guess.books : null, subject: subject ? subject.title : '', blocked });
+            const result = await Ask.answer(asked, by('lang').value, Ask.SIZES[by('size').value] || 0, { known, query, before: last, format: by('format').value, books: subject ? subject.books : guess ? guess.books : null, subject: subject ? subject.title : '', blocked });
             result.query = query;
             if (result.parts.length && result.sure) last = query && query.course && query.parts.length ? query.parts[query.parts.length - 1].topic : coreName(result);
             if (result.parts.length) show(question, result);
