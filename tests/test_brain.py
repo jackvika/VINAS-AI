@@ -231,8 +231,14 @@ class Server(unittest.TestCase):
                 self.assertEqual((book['licence'], book['by'], book['base']), ('', 'BBA Semester 1 class notes', 'notes:'))
                 self.assertGreater(len(book['modules']), 5)
                 continue
-            else:
+            elif path.stem in ('project-management', 'accounting-principles'):
                 self.assertEqual((book['licence'], book['by']), {'project-management': ('CC BY 4.0', 'Adrienne Watt, BCcampus'), 'accounting-principles': ('CC BY', 'Hermanson, Edwards and Maher')}[path.stem])
+            else:
+                # Every other book is under an open licence, or is a law that may be reproduced, and says who made it.
+                self.assertTrue(re.fullmatch(r'CC BY(?:-NC)?(?:-SA)?(?: [34]\.0)?', book['licence']) or 'section 52(1)(q)' in book['licence'], (path.stem, book['licence']))
+                self.assertTrue(book['by'].strip(), path.stem)
+                self.assertGreater(len(book['modules']), 2, path.stem)
+                continue
             self.assertGreater(len(book['modules']), 15)
         page = (server.ROOT / 'index.html').read_text(encoding='utf-8')
         for credit in ('OpenStax', 'CC BY 4.0', 'CC BY-SA 4.0'):

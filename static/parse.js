@@ -320,13 +320,13 @@ const Parse = (() => {
 
     // Whether something still holds today, in so many words.
     const RELEVANT = /\b(?:evaluate|examine|discuss|assess|analy[sz]e|comment(?: on)?|explain|state)?\s*(?:whether|how far|to what extent|if)\s+(.{1,60}?)\s+(?:is|are|remain|remains|continue to be|can still be)\s+(?:still\s+)?(?:practical|relevant|applicable|valid|useful|in use|followed|practised|practiced)\b|\b(?:relevance|applicability|validity|usefulness)\s+(?:of\s+(.{2,60}?)\s+)?(?:today|now|in (?:the )?(?:modern|present|today['’]?s|current|contemporary)\b)|\bin (?:today['’]?s|modern|present[- ]day|contemporary) (?:workplaces?|organi[sz]ations?|business|times|world|context)\b.*\b(?:practical|relevant|applicable|valid)\b/i;
-    const ADJ = '(?:(?:any|the|its|their|all|main|major|key|chief|basic|important|salient|distinct|distinctive|distinguishing|various|different|several|many|some|other|essential|fundamental|principal|general|common|primary|specific|modern|internal|external|two|three|four|five|six|seven|eight|ten|\\d{1,2}|good|hierarchical|broad|successive)\\s+)*';
+    const ADJ = '(?:(?:any|the|its|their|all|main|major|key|chief|basic|important|salient|distinct|distinctive|distinguishing|various|different|several|many|some|other|essential|fundamental|principal|general|common|primary|specific|modern|internal|external|two|three|four|five|six|seven|eight|ten|\\d{1,2}|good|hierarchical|broad|successive|golden|mutual|respective|legal)\\s+)*';
     const FACET = [
         ['definition', 'meanings?|definitions?|concepts?'], ['features', 'features?|characteristics?|nature|qualit(?:y|ies)|attributes?|essentials?|traits?|requisites?|essential (?:features|elements|characteristics)'], ['scope', 'scope'],
         ['importance', 'importance|significance|needs?|necessity|utility|uses|value|relevance|rationale'], ['objectives', 'objectives?|aims?|purposes?|goals?'],
         ['types', 'types?|kinds?|classifications?|forms?|categor(?:y|ies)|styles?|bases|basis|methods|techniques?|tools?(?: and techniques)?|sources?|elements?|components?|parts|constituents?|ingredients?|instruments?|approaches|measures|dimensions|rights|remedies|provisions|contents|rules|modes|grounds'],
         ['process', 'process|steps?(?: involved)?|stages?|procedure|phases?'], ['principles', 'principles?'], ['functions', 'functions?|roles?|responsibilities|duties|tasks?'],
-        ['advantages', 'advantages?|merits?|benefits?|pros|strengths?'], ['limitations', 'disadvantages?|demerits?|limitations?|drawbacks?|cons|weaknesses|shortcomings?|criticisms?|problems?|barriers?|obstacles?|exceptions?'], ['factors', 'factors?|determinants?|causes?|reasons?'], ['effects', 'effects?|impacts?|consequences?|implications?'],
+        ['advantages', 'advantages?|merits?|benefits?|pros|strengths?'], ['limitations', 'disadvantages?|demerits?|limitations?|drawbacks?|cons|weaknesses|shortcomings?|criticisms?|problems?|barriers?|obstacles?|exceptions?|difficult(?:y|ies)'], ['factors', 'factors?|determinants?|causes?|reasons?'], ['effects', 'effects?|impacts?|consequences?|implications?'],
     ].map(([name, w]) => [name, w, new RegExp(`^${ADJ}(?:${w})$`, 'i')]);
     const FWORD = `(?:${FACET.map((f) => f[1]).join('|')})`;
     const FLIST = `${ADJ}${FWORD}(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+(?:also\\s+)?|\\s*&\\s*|\\s*/\\s*|\\s+as well as\\s+)${ADJ}${FWORD})*`;
@@ -536,6 +536,18 @@ const Parse = (() => {
             const plainer = /^(?:good|successful|effective|ideal|sound|efficient|modern|an? effective)\s+(.{3,60})$/i.exec(t);
             if (!hit && plainer && known(plainer[1])) hit = known(plainer[1]);
         }
+        // "Katz's managerial skills": the managerial skills, as the books name them.
+        if (!hit) {
+            const by = /^[A-Z][\p{L}.-]+['’]s?\s+(.{3,60})$/u.exec(t);
+            if (by && known(by[1]) && !known(t.split(/['’]/)[0])) hit = known(by[1]);
+        }
+        // "training employees", "preparing final accounts", "a contract of indemnity"
+        if (!hit) {
+            const plain = /^(.{3,50}?)\s+(?:of\s+)?(?:the\s+)?(?:employees|workers|staff|personnel|people|subordinates)$/i.exec(t) || /^(?:preparing|preparation of|making|maintaining|keeping|writing|drafting)\s+(?:the\s+|an?\s+)?(.{3,50})$/i.exec(t) || /^contracts?\s+of\s+(.{3,40})$/i.exec(t);
+            if (plain && known(plain[1])) hit = known(plain[1]);
+        }
+        // "micro economics" is microeconomics.
+        if (!hit && /\b(?:micro|macro)[\s-]+economics\b/i.test(t)) hit = known(t.replace(/\b(micro|macro)[\s-]+economics\b/i, '$1economics'));
         if (!hit) {
             const cut = /^(?:measuring|calculating|computing|estimating|determining)\s+(.{2,60})$/i.exec(t);
             if (cut) return topicOf(cut[1], state);
@@ -611,6 +623,9 @@ const Parse = (() => {
                     left = l.topic;
                 }
             }
+            const many = (w) => (/[^aeiou]y$/i.test(w) ? `${w.slice(0, -1)}ies` : /s$/i.test(w) ? w : `${w}s`);
+            const pair = !(l.known && b.known) && known(`${many(left)} and ${many(b.topic)}`);
+            if (pair) return [{ topic: pair, facet: 'comparison', known: true, sides: [left, b.topic], first: pair }];
             return [{ topic: `${left} and ${b.topic}`, facet: 'comparison', known: l.known || b.known, within: l.within, sides: [left, b.topic], first: l.known ? left : b.known ? b.topic : left }];
         }
         return null;
@@ -642,6 +657,53 @@ const Parse = (() => {
         t = t.replace(/^for (?:each|every) (?:of (?:them|these|the above)|one|component|item|type|kind|element|stage|step|part|feature|principle|function)s?\s*,?\s*/i, '');
         // "... and the Ind AS standard that governs it" names where the answer stands, not a topic of its own.
         t = t.replace(/\s*,?\s+(?:and|along with|with)\s+(?:the\s+)?(?:relevant\s+|applicable\s+)?(?:ind ?as|accounting standards?|standards?|sections?|provisions?|laws?|acts?)(?:\s+(?:standards?|number|no\.?))?\s+(?:that|which)\s+(?:governs?|appl(?:y|ies)\s+to|covers?|deals?\s+with|regulates?)\s+(?:it|them|each)\b/i, '');
+        // "... and how can they be overcome" asks what is needed to remove what was named, which an answer on them says.
+        t = t.replace(/\s*,?\s+and\s+how\s+(?:can|could|may|should|to|do we|can we)\s+(?:they|these|it|this|them|those)\s+(?:be\s+)?(?:overcome|removed|reduced|minimi[sz]ed|solved|tackled|avoided|eliminated|handled|controlled)$/i, '');
+        // "Suggest measures to control inflation" asks how to control inflation.
+        const cure = /^(?:(?:suggest|state|explain|discuss|give|describe|outline|mention|what are)\s+)?(?:the\s+|some\s+|various\s+|different\s+|suitable\s+)?(?:measures|steps|ways|methods|remedies|policies)\s+(?:to|for)\s+(control(?:ling)?|check(?:ing)?|curb(?:ing)?|reduc(?:e|ing)|combat(?:ing)?|tackl(?:e|ing)|fight(?:ing)?|overcom(?:e|ing)|remov(?:e|ing)|improv(?:e|ing)|promot(?:e|ing))\s+(.{2,60})$/i.exec(t);
+        if (cure && topicOf(cure[2], state).known) {
+            out.verb = 'explain';
+            return { ...out, parts: [{ ...topicOf(cure[2], state), facet: 'types', word: `measures to ${cure[1].toLowerCase().replace(/(?:ling|ing)$/, '').replace(/^(reduc|combat|tackl|overcom|remov|improv|promot|curb|check|fight|control)$/, (w) => ({ reduc: 'reduce', tackl: 'tackle', overcom: 'overcome', remov: 'remove', improv: 'improve', promot: 'promote' }[w] || w))}`, weight }] };
+        }
+        // "the different ways in which a partnership firm can be dissolved" asks for the ways of its dissolution.
+        const ways = /^(?:(?:what are|explain|discuss|describe|state)\s+)?(?:the\s+)?(?:different\s+|various\s+)?(ways|modes|methods|grounds|circumstances)\s+(?:in which|by which|through which|under which|how)\s+(?:an?\s+|the\s+)?(.{2,50}?)\s+(?:can|may|could|is|are)\s+(?:be\s+)?(dissolved|registered|formed|wound up|terminated|discharged|recruited|selected|financed|motivated|trained|appraised|controlled|organi[sz]ed|incorporated)$/i.exec(t);
+        if (ways) {
+            const noun = { dissolved: 'dissolution', registered: 'registration', formed: 'formation', 'wound up': 'winding up', terminated: 'termination', discharged: 'discharge', recruited: 'recruitment', selected: 'selection', financed: 'financing', motivated: 'motivation', trained: 'training', appraised: 'performance appraisal', controlled: 'controlling', organised: 'organising', organized: 'organizing', incorporated: 'incorporation' }[ways[3].toLowerCase()];
+            const thing = bare(ways[2]);
+            const names = [`${noun} of ${thing}`, `${noun} of a ${thing}`, `${noun} of ${thing.split(' ').pop()}`, `${noun} of a ${thing.split(' ').pop()}`, noun];
+            const hit = names.map(known).find(Boolean);
+            if (hit) return { ...out, verb: 'explain', parts: [{ topic: hit, known: true, facet: 'types', word: ways[1].toLowerCase(), weight }] };
+        }
+        // "Is registration of a partnership firm compulsory?" asks why it is needed.
+        const must = /^(?:is|are)\s+(?:the\s+)?(.{3,60}?)\s+(?:compulsory|mandatory|obligatory|necessary|essential|required)\b/i.exec(t);
+        if (must && topicOf(must[1], state).known) return { ...out, verb: 'explain', parts: [{ ...topicOf(must[1], state), facet: 'definition', weight }, { ...topicOf(must[1], state), facet: 'importance', weight }] };
+        const raise = /^how\s+(?:can|could|should|may|to|do we|can we|does one)\s+(?:the\s+|an?\s+)?(.{2,40}?)\s+(?:be\s+)?(increased|improved|enhanced|raised|boosted|made (?:more )?effective|developed|achieved|ensured|strengthened|maintained|built|encouraged)\b.*$/i.exec(t);
+        if (raise && topicOf(raise[1], state).known) return { ...out, verb: 'explain', parts: [{ ...topicOf(raise[1], state), facet: 'types', word: `ways to ${/^made/i.test(raise[2]) ? 'make it effective' : raise[2].toLowerCase().replace(/ed$/, '').replace(/(?:increas|improv|enhanc|rais|achiev|ensur|encourag)$/, '$&e')}`, weight }] };
+        const deemed = /^when\s+(?:is|are|can|does|do)\s+(?:an?\s+|the\s+)?(.{2,30}?)\s+(?:said to be|considered|called|treated as|deemed(?: to be)?|regarded as|be)\s+(?:an?\s+)?([\p{L}-]{3,20})$/iu.exec(t);
+        if (deemed && known(`${deemed[2]} ${deemed[1]}`)) return { ...out, verb: 'explain', parts: [{ topic: known(`${deemed[2]} ${deemed[1]}`), known: true, facet: 'features', word: 'conditions', weight }] };
+        const charged = /^why\s+(?:is|are)\s+(?:the\s+|an?\s+)?(.{2,40}?)\s+(?:charged|provided|prepared|needed|done|required|maintained|kept|used|made|followed|adopted)$/i.exec(t);
+        if (charged && topicOf(charged[1], state).known) return { ...out, verb: 'explain', parts: [{ ...topicOf(charged[1], state), facet: 'importance', word: 'need', weight }] };
+        const priced = /^how\s+(?:is|are)\s+(?:the\s+)?(?:price|prices|output|equilibrium price)\s+(?:and output\s+)?(?:determined|fixed|set)\s+(?:under|in)\s+(?:an?\s+|the\s+)?(.{3,40})$/i.exec(t);
+        if (priced && known(priced[1])) return { ...out, verb: 'explain', parts: [{ topic: known(priced[1]), known: true, facet: 'process', word: 'price determination', weight }] };
+        // "Explain Herzberg's two factor theory with its criticism": the theory, then what is asked of it.
+        const withIts = new RegExp(`^(.{4,90}?)\\s*,?\\s+(?:and|with|along with|as well as|together with)\\s+(?:its|their)\\s+(${FLIST})$`, 'i').exec(t);
+        const named = withIts && WHO.find(([who, how]) => who.test(withIts[1]) && how.test(withIts[1]));
+        if (named && facetsOf(withIts[2]).every(Boolean)) return { ...out, verb: 'explain', parts: [{ topic: named[2], known: true, facet: 'definition', weight }, ...pieces2(withIts[2]).map((w) => ({ topic: named[2], known: true, facet: facetOf(w), word: wordOf(w), weight }))] };
+        // A second sentence that points back: "Are there any exceptions to it?", "What remedies are available to him?",
+        // "What factors determine it?"
+        if (state.last) {
+            const back = new RegExp(`^(?:(?:are|is)\\s+there\\s+(?:any\\s+)?(${FLIST})\\s+(?:to|of|in|for|against|with|on)\\s+(?:it|this|them|him|her|the same|this rule|the rule|this principle)\\b.*`
+                + `|(?:what|which)\\s+(?:(?:are|is)\\s+(?:the\\s+)?)?(${FLIST})\\s+(?:(?:are|is)\\s+)?(?:available|open|given)\\s+to\\s+(?:him|her|it|them)\\b.*`
+                + `|(?:what|which)\\s+(${FLIST})\\s+(?:determines?|affects?|influences?|governs?|shapes?|decides?)\\s+(?:it|them|this)`
+                + `|(?:what|which)\\s+(?:are|is)\\s+(?:the\\s+)?(${FLIST})\\s+(?:to|of|in|for|behind|on)\\s+(?:it|this|them|him|her)`
+                + `|(?:what|which)\\s+(?:are|is)\\s+(?:the\\s+)?(${FLIST})\\s+(?:in|of|while|when|faced in)\\s+(?:measuring|calculating|estimating|computing|implementing|applying|using|preparing)\\s+(?:it|them|this))$`, 'i').exec(t);
+            const list = back && (back[1] || back[2] || back[3] || back[4] || back[5]);
+            if (list && facetsOf(list).every(Boolean)) return { ...out, verb: 'explain', parts: pieces2(list).map((w) => ({ topic: state.last, known: state.lastKnown, again: true, facet: facetOf(w), word: wordOf(w), weight })) };
+            // "... and what do they need?" after the users were named: an answer on them says what each needs.
+            if (state.last && /^what\s+(?:do|does)\s+(?:they|he|she|it|each)\s+(?:need|want|require|expect|look for)$/i.test(t)) return out;
+            // "Discuss his position", "Explain its status"
+            if (/^(?:discuss|explain|describe|state|examine|what is)\s+(?:his|her|its|their)\s+(?:position|status|standing|legal position)$/i.test(t)) return { ...out, verb: 'explain', parts: [{ topic: state.last, known: state.lastKnown, again: true, facet: 'features', word: 'position', weight }] };
+        }
         out.verb = (new RegExp(`^(${DO}|what|why|how)\\b`, 'i').exec(t) || [''])[0].toLowerCase();
         const put = (list) => {
             for (const p of list) out.parts.push({ ...p, weight });
@@ -696,7 +758,8 @@ const Parse = (() => {
         if (theirs.length > 1 && !known(rest)) return put(theirs.flatMap(([, , name]) => single({ topic: name, known: true })));
         for (const [who, how, name] of WHO) if (who.test(rest) && how.test(rest) && !new RegExp(`^${ADJ}(?:advantages|disadvantages|limitations|merits|demerits|criticisms?|importance|features|assumptions)\\b`, 'i').test(rest)) return put(single({ topic: name, known: true }));
         const own = known(rest) || known(rest.replace(FILL, '')) || known(rest.replace(new RegExp(`^${ADJ}`, 'i'), '').replace(FILL, ''));
-        if (own && bank.natural[own]) return put(single({ topic: own, known: true }));
+        // "What are the barriers to communication?" asks for the list the name is, not what the name means.
+        if (own && bank.natural[own]) return put(what && /^what are\b/i.test(t) ? whole({ topic: own, known: true }) : single({ topic: own, known: true }));
         // "features and limitations of planning"
         const of = OF.exec(rest);
         if (of && facetsOf(of[1]).every(Boolean)) {
@@ -752,7 +815,7 @@ const Parse = (() => {
             return put(list.flatMap(single));
         }
         // "How is it measured?", after the thing itself was named.
-        if (state.last && /^how\b.*\b(?:it|they|them|this|these)\b/i.test(t) && words(t) < 10) return put([{ topic: state.last, known: state.lastKnown, again: true, facet: 'process' }]);
+        if (state.last && /^how\b.*\b(?:it|they|them|this|these)\b/i.test(t) && words(t) < 10) return put([{ topic: state.last, known: state.lastKnown, again: true, facet: /\b(?:affects?|impacts?|influences?)\b/i.test(t) ? 'effects' : 'process' }]);
         if (state.last && /^why\b.*\b(?:it|they|this)\b/i.test(t) && words(t) < 12) return put([{ topic: state.last, known: state.lastKnown, again: true, facet: 'importance' }]);
         const held = /^why\s+(?:is|are)\s+(?:the\s+)?(.{2,50}?)\s+(?:considered|regarded|called|said|treated|known)\b/i.exec(t);
         if (held && topicOf(held[1], state).known) return put([{ ...topicOf(held[1], state), facet: 'importance' }]);
@@ -785,7 +848,8 @@ const Parse = (() => {
     }
     /** A Hindi or Hinglish name as a topic. */
     function indicTopic(list, state) {
-        while (list.length && AFTER.test(list[list.length - 1])) list.pop();
+        const all = list.length && list.every((w) => PRON.test(w));
+        while (list.length && (AFTER.test(list[list.length - 1]) || (!all && (PRON.test(list[list.length - 1]) || new RegExp(`^${JOIN}$`, 'iu').test(list[list.length - 1]))))) list.pop();
         while (list.length && /^(?:हेनरी|henry|henri|डॉ|dr)$/iu.test(list[0])) list.shift();
         const text = list.join(' ').toLowerCase();
         if (!text || list.every((w) => PRON.test(w))) return state.last ? { topic: state.last, known: state.lastKnown, again: true } : null;
@@ -812,6 +876,14 @@ const Parse = (() => {
     }
     function indic(c, state) {
         const out = { parts: [], verb: 'explain', how: '' };
+        // "partnership deed kya hota hai aur isme kya kya hota hai": what it holds is asked after what it is.
+        const holds = /\s+(?:aur|or|and|तथा|और)\s+(?:isme|ismein|isme|usme|usmein|iske andar|इसमें|उसमें|इसके अंदर)\s+(?:kya\s+kya|क्या\s+क्या)\s+(?:hota|hote|hoti|likha jata|hona chahiye|होता|होते|होती)\s*(?:hai|hain|है|हैं)?\s*[?.!।]*$/iu.exec(c);
+        if (holds) {
+            const got = indic(c.slice(0, holds.index), state);
+            const first = got.parts.find((p) => p.facet === 'definition') || got.parts[0];
+            if (first) got.parts = [{ ...first, facet: 'definition' }, { ...first, facet: 'types', word: 'contents' }];
+            return got;
+        }
         const t = tidy(c.replace(/[?.!।,"“”]+/g, ' '));
         const weight = /संक्षेप|\bsankshep|\bbriefly\b/i.test(t) && !/टिप्पणी|tippani/i.test(t) ? 0.5 : /विस्तार|सविस्तार|\bvistar/i.test(t) && !/नियंत्रण का विस्तार|niyantran ka vistar/i.test(t) ? 1.5 : 1;
         if (/टिप्पणी|\btippani\b|\bshort note\b/i.test(t)) out.how = 'short-note';
@@ -860,7 +932,7 @@ const Parse = (() => {
     // ---- Statements ----
 
     const ONLY = /^(?:(?:please|critically|briefly)\s+)*(?:(?:explain|discuss|comment|elucidate|examine|justify|evaluate|analy[sz]e|illustrate|elaborate|substantiate|critically)(?:\s*(?:,|and)\s*(?:explain|discuss|comment|elucidate|examine|justify|evaluate|illustrate))*)?(?:\s+(?:on|upon|with|in|of))?\s*(?:(?:this|the|above|given|following|your)\s*)*(?:statement|quotation|view|views|remark|answer|it|light)?(?:\s+(?:critically|briefly|in detail|in brief|clearly|with (?:suitable |the help of )?(?:examples?|reasons?|illustrations?)|giving (?:suitable )?(?:examples?|reasons?)|of this statement))*\s*[.?!]*$|^(?:do you agree|are you agree|give (?:your )?(?:reasons|views|opinion)|why\b.{0,12}$|how far\b.{0,40}$|to what extent\b.{0,40}$|give arguments|support your answer|justify your answer)/i;
-    const CUE = /\b(?:this statement|the statement|above statement|comment|do you agree|justify|elucidate|examine the (?:statement|view)|critically examine)\b|(?:^|[.?!"”'’]\s*)(?:discuss|explain|examine|evaluate|illustrate)\s*[.?!]*\s*$/i;
+    const CUE = /\b(?:this statement|the statement|above statement|comment|do you agree|justify|elucidate|examine the (?:statement|view)|critically examine)\b|(?:^|[.?!"”'’]\s*)(?:discuss|explain|examine|evaluate|illustrate|why)\s*[.?!]*\s*$/i;
     const FREE = /^(?:is|are|why|whether|how far|do you|can|explain (?:whether|why|how)|discuss (?:whether|why))\b|\b(?:said to be|considered|regarded|called|call)\b/i;
     /** A quoted or plain statement, the claims it makes, and what else the question asks. */
     function statementOf(s) {

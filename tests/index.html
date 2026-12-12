@@ -127,7 +127,7 @@ function run() {
         ['When did it end?', 'It ended quickly.', false], ['When did it end?', 'It ended in 1945.', true], ['How many are there?', 'There are many.', false], ['How many are there?', 'There are seven.', true],
     ]) check('shape', text, yes, Ask.shape(Ask.understand(q), text));
     for (const [q, words, left] of [
-        ['Examine the three levels of management in a large business organization (10 marks)', 400, 'explain the three levels of management'], ['Discuss the marketing mix with suitable examples. 5 marks', 220, 'explain the marketing mix'],
+        ['Examine the three levels of management in a large business organization (10 marks)', 425, 'explain the three levels of management'], ['Discuss the marketing mix with suitable examples. 5 marks', 220, 'explain the marketing mix'],
         ['Define planning (2 marks)', 80, 'Define planning'], ['Critically evaluate the role of a manager in a modern organization', 300, 'explain the role of a manager'],
     ]) check('examiner', q, [words, left], [Ask.understand(q).words >= 260 && words === 300 ? 300 : Ask.understand(q).words, Ask.wish(q).q]);
     for (const [q, n] of [['Explain the levels of management', 3], ['What are the functions of management?', 4], ['Explain the marketing mix', 4], ['What are the types of leadership?', 3], ['Explain the product life cycle', 4], ['Why is the sky blue?', 0], ['What is management?', 0]]) {
@@ -170,10 +170,10 @@ function run() {
     });
     const parsed = (q, o) => { const r = Parse.query(q, o); return [r.parts.map((x) => `${x.topic}:${x.facet}${x.weight === 1 ? '' : `*${x.weight}`}`).join('; '), r.command, r.marks, r.words, r.language].join(' | '); };
     for (const [q, to] of [
-        ['Q.3 (a) Define planing. Explain its types and importance. (10 marks)', 'planning:definition; planning:types; planning:importance | explain | 10 | 400 | en'],
+        ['Q.3 (a) Define planing. Explain its types and importance. (10 marks)', 'planning:definition; planning:types; planning:importance | explain | 10 | 425 | en'],
         ["'Management is both a science and an art.' Explain this statement. Also, briefly discuss Henry Fayol's administrative principles of management. (15 Marks)", "management:definition*0.5; management as a science:statement; management as an art:statement; management as both science and art:statement-conclusion*0.5; Fayol's 14 principles of management:principles*0.5 | explain | 15 | 600 | en"],
         ['“Management is both a science and an art.” Explain this statement.', 'management:definition*0.5; management as a science:statement; management as an art:statement; management as both science and art:statement-conclusion*0.5 | explain |  | 400 | en'],
-        ['Explain the levels of management (10 marks)', 'levels of management:types | explain | 10 | 400 | en'], ['Explain management science. [CO2] [BL3] 7.5 Marks', 'management science:definition; management science:features; management science:importance | explain | 7.5 | 280 | en'],
+        ['Explain the levels of management (10 marks)', 'levels of management:types | explain | 10 | 425 | en'], ['Explain management science. [CO2] [BL3] 7.5 Marks', 'management science:definition; management science:features; management science:importance | explain | 7.5 | 280 | en'],
         ['Explain planning. Discuss the process of controlling and its limitations.', 'planning:definition; planning:features; planning:importance; controlling:process; controlling:limitations | explain |  | 400 | en'],
         ['Write a short note on MBO', 'MBO:short-note | short-note |  | 400 | en'], ['Unit 2, Section B, Q.5 (b) Distinguish between planning and control with reference to Indian context. (2M)', 'planning and controlling:comparison | compare | 2 | 50 | en'],
         ['Explain in detail the process of planning. Also briefly explain the types of control. (3 marks)', 'planning:process*1.5; controlling:types*0.5 | explain | 3 | 80 | en'], ['niyojan ke fayde aur nuksan samjhao', 'planning:advantages; planning:limitations | explain |  | 400 | hinglish'],
@@ -187,7 +187,7 @@ function run() {
     check('before', '', 'planning:advantages', parsed('What are its advantages?', { before: 'planning' }).split(' | ')[0]);
     check('not of the course', '', [false, false, true], ['When was MBO introduced?', 'What is photosynthesis?', 'Explain MBO'].map((q) => Parse.query(q).course));
     check('asks', '', ['What is planning', 'Explain planning', 'Explain the process of planning', 'Difference between planning and motivation', 'Explain levels of management'], ['Define planning', 'Explain planning', 'Explain the process of planning', 'planning vs motivation', 'Explain levels of management'].map((q) => Ask.asksOf(Parse.query(q))[0].q));
-    check('words for marks', '', [50, 80, 180, 220, 280, 400, 480, 560, 600, 640, 800, 400], [2, 3, 5, 6, 7.5, 10, 12, 14, 15, 16, 20, null].map(Parse.wordsFor));
+    check('words for marks', '', [50, 80, 180, 220, 280, 425, 480, 560, 600, 640, 800, 400], [2, 3, 5, 6, 7.5, 10, 12, 14, 15, 16, 20, null].map(Parse.wordsFor));
     check('sums', '', [true, false, false], ['Calculate mean from the following data: 10 20 30 40 50', 'Calculate what GDP is', 'Explain the 14 principles of Fayol'].map(Parse.sum));
     const tiny = { title: 'T', by: 'B', licence: 'CC BY 4.0', base: 'https://openstax.org/x/', modules: [{ in: 'Managing', title: 'The Role of Management', slug: 'a', text: [['', 'i', 'What is the role of management?'], ['Levels', 'p', 'Top managers set the course of the whole company over many years.'], ['Pay', 'p', 'Wages are paid each month to every worker in the plant.']] }] };
     tiny.id = 'tiny';
