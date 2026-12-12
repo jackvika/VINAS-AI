@@ -94,6 +94,23 @@ function run() {
         const c = Ask.calculate(q);
         check('calculate', q, v, c ? c.value : null);
     }
+    for (const [q, v] of [['2. If the price of a luxury handbag increases by 10% and the quantity demanded drops by 25%, the price elasticity of demand is:', 2.5],
+        ['Price of a good rises from Rs 10 to Rs 12 and demand falls from 100 units to 80 units. Calculate price elasticity of demand.', 1],
+        ['When income rises by 20%, demand for a good falls by 5%. Find the income elasticity of demand.', -0.25],
+        ['A 5% rise in the price of tea leads to a 10% increase in the demand for coffee. What is the cross elasticity?', 2],
+        ['If price increases by 10% and quantity supplied increases by 5%, find elasticity of supply.', 0.5],
+        ['A 10% fall in price leads to a 4% rise in quantity demanded. Find price elasticity.', 0.4],
+        ['3. A company purchases office equipment for $5,000 and agrees to pay the supplier next month (on credit). How does this transaction affect the accounting equation?', 'A5000 L5000 C0'],
+        ['Ram started business with cash Rs 50,000. Show the effect on the accounting equation.', 'A50000 L0 C50000'],
+        ['Bought furniture for cash ₹10,000. Show its effect on the accounting equation.', 'A0 L0 C0'],
+        ['Paid rent ₹2,000. How does it affect the accounting equation?', 'A-2000 L0 C-2000'],
+        ['Paid ₹3,000 to creditors. Show the effect on the accounting equation.', 'A-3000 L-3000 C0'],
+        ['Withdrew ₹1,500 for personal use. Show the effect on the accounting equation.', 'A-1500 L0 C-1500'],
+        ['What is the accounting equation?', null],
+        ['Explain the elasticity of demand.', null], ['What is 15% of 2,400?', null]]) {
+        const w = Ask.worked(q);
+        check('worked', q, v, w ? w.value : null);
+    }
     check('sentences', '', ['Dr. A. Smith met Mr. Hill in the U.S. capital on Monday.', 'He left at once for his own home.'], Ask.sentencesOf('Dr. A. Smith met Mr. Hill in the U.S. capital on Monday. He left at once for his own home. Too short. {\\displaystyle x} is not a sentence at all.'));
     const page = (title, text, order = 0) => ({ title, text, order, url: 'https://en.wikipedia.org/wiki/' + title });
     const leaf = page('Photosynthesis', 'Photosynthesis is the process by which plants turn light into chemical energy.\nIt was discovered over many years by several people.\n\n== Stages ==\nPhotosynthesis has two stages, the light reactions and the Calvin cycle.\nThe stages are:\nLight-dependent reactions\nCalvin cycle\n\n== History ==\nJan Ingenhousz showed in 1779 that light is needed for photosynthesis.\n\n== References ==\nSmith wrote a book about photosynthesis that nobody should see here.');

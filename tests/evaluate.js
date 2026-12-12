@@ -464,7 +464,7 @@
         result.answers = { [q]: `${some.map((x, i) => `${(p ? p[i] : 0).toFixed(3)}  ${x.book}  ${x.title}\n        ${x.text.slice(0, 160)}`).join('\n')}\n\nRead as: ${JSON.stringify(asked)}\nBook.find: ${found.map((x) => `${x.book} ${x.title} ${x.chance.toFixed(3)}`).join(' | ')}` };
     } else if (what.includes('ask')) {
         const got = await ask(wants.get('q'));
-        result.answers = { [wants.get('q')]: `${got.understood}
+        result.answers = { [wants.get('q')]: `${by('sum').hidden ? '' : `${by('sum').innerText}\n`}${got.understood}
 ${got.note}
 
 ${got.text}` };

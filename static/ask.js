@@ -159,6 +159,111 @@ const Ask = (() => {
         }
     }
 
+    /**
+     * An elasticity worked out from the changes a question gives in words: "price increases by 10% and the quantity demanded
+     * drops by 25%", or "price rises from ₹10 to ₹12 and demand falls from 100 to 80 units". Returns the steps and the value,
+     * or null when the question is not one of these.
+     */
+    function worked(text) {
+        const q = String(text).replace(/^\s*(?:q\.?\s*)?\d{1,2}\s*[.)]\s*/i, '').replace(/(\d),(?=\d{2,3}\b)/g, '$1').replace(/\s+/g, ' ');
+        if (/accounting equation|assets\s*=\s*liabilities|effect (?:of .{3,80} )?on (?:the )?(?:assets|liabilities|capital|equation)/i.test(q)) return equation(q);
+        if (!/elastic/i.test(q)) return null;
+        const UP = /^(?:increas|ris|rose|go(?:es)? up|went up|grow|jump|climb|doubl|rais)/i;
+        const DOWN = /^(?:decreas|fall|fell|drop|declin|reduc|cut|go(?:es)? down|went down|lower|shrink|slump)/i;
+        const VERB = '(?:increas|ris|rose|go(?:es)? up|went up|grow|jump|climb|rais|decreas|fall|fell|drop|declin|reduc|cut|go(?:es)? down|went down|lower|shrink|slump)\\w*';
+        const NUM = '(?:rs\\.?|₹|\\$|inr)?\\s*(\\d+(?:\\.\\d+)?)';
+        // The change of one thing: a sign and a percent.
+        const change = (what) => {
+            const w = `(?:${what})`;
+            let m = new RegExp(`${w}[^.%;]{0,60}?\\b(${VERB})\\s+(?:by\\s+|of\\s+)?(\\d+(?:\\.\\d+)?)\\s*(?:%|per ?cent)`, 'i').exec(q)
+                || new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:%|per ?cent)\\s+(${VERB})\\s+in\\s+(?:the\\s+)?${w}`, 'i').exec(q);
+            if (m) {
+                const [verb, n] = /^\d/.test(m[1]) ? [m[2], m[1]] : [m[1], m[2]];
+                const sign = UP.test(verb) ? 1 : DOWN.test(verb) ? -1 : 0;
+                return sign ? { pct: sign * Number(n), how: `${sign > 0 ? '+' : '−'}${Number(n)}%` } : null;
+            }
+            m = new RegExp(`${w}[^.;]{0,60}?\\bfrom\\s+${NUM}[^\\d]{0,12}?\\s+to\\s+${NUM}`, 'i').exec(q);
+            if (m && Number(m[1]) > 0) {
+                const [a, b] = [Number(m[1]), Number(m[2])];
+                const pct = ((b - a) / a) * 100;
+                return { pct, how: `(${b} − ${a}) ÷ ${a} × 100 = ${String(Number(pct.toFixed(2))).replace('-', '−')}%` };
+            }
+            return null;
+        };
+        const round = (v) => Number(v.toFixed(2));
+        const show = (v) => String(round(v)).replace('-', '−');
+        const kind = /cross/i.test(q) ? 'cross' : /income/i.test(q) ? 'income' : /suppl/i.test(q) && !/demand/i.test(q.replace(/elasticity of supply|supply elasticity/i, '')) ? 'supply' : 'price';
+        const qty = kind === 'supply' ? 'quantity supplied|supply|output' : 'quantity demanded|demand for|demand|quantity|sales|units (?:sold|bought|purchased)';
+        const qty1 = change(qty);
+        const cause = kind === 'income' ? change('income') : kind === 'cross' ? change('price of (?:another|the other|a related|good [a-z]|product [a-z]|[a-z]+ (?:goods?|products?))|other good|related good') || change('price') : change('price');
+        if (!qty1 || !cause || !cause.pct) return null;
+        // The quantity is named after the price: when both match one word, take the later change for the quantity.
+        if (qty1.pct === cause.pct && qty1.how === cause.how) return null;
+        const e = qty1.pct / cause.pct;
+        const v = round(Math.abs(e));
+        const name = { price: 'Price elasticity of demand', supply: 'Price elasticity of supply', income: 'Income elasticity of demand', cross: 'Cross elasticity of demand' }[kind];
+        const top = kind === 'supply' ? 'quantity supplied' : 'quantity demanded';
+        const by = { price: 'price', supply: 'price', income: 'income', cross: 'price of the other good' }[kind];
+        let meaning;
+        if (kind === 'price' || kind === 'supply') meaning = v === 0 ? 'Perfectly inelastic: the quantity does not change with price.' : v > 1 ? `Elastic (greater than 1): the ${top} changes by a larger percentage than the price.${kind === 'price' ? ' This is typical of luxuries and of goods with close substitutes.' : ''}` : v === 1 ? 'Unitary elastic (equal to 1): the quantity changes by the same percentage as the price.' : `Inelastic (less than 1): the ${top} changes by a smaller percentage than the price.${kind === 'price' ? ' This is typical of necessities.' : ''}`;
+        else if (kind === 'income') meaning = e < 0 ? 'Negative: an inferior good, bought less as income rises.' : e > 1 ? 'Greater than 1: a luxury good, a normal good whose demand rises faster than income.' : e === 0 ? 'Zero: demand does not change with income.' : 'Between 0 and 1: a normal good and a necessity.';
+        else meaning = e > 0 ? 'Positive: the two goods are substitutes.' : e < 0 ? 'Negative: the two goods are complements.' : 'Zero: the two goods are unrelated.';
+        const signed = round(e);
+        const lines = [
+            `${name} = % change in ${top} ÷ % change in ${by}`,
+            `% change in ${top}: ${qty1.how}`,
+            `% change in ${by}: ${cause.how}`,
+            `${name} = ${show(qty1.pct)}% ÷ ${show(cause.pct)}% = ${show(signed)}${kind === 'price' && signed < 0 ? ` (read as ${v}, since price and demand move in opposite directions)` : ''}`,
+            meaning,
+        ];
+        return { name, value: kind === 'price' ? v : signed, lines };
+    }
+
+    /**
+     * How one transaction changes Assets = Liabilities + Capital, for the transactions a first accounting course
+     * names: capital brought in, buying for cash or on credit, a loan, paying a creditor, an expense, an income, drawings
+     * and cash from a debtor. Returns null for anything else, and for a question with more than one sum of money.
+     */
+    function equation(q) {
+        const money = [...q.matchAll(/(?:rs\.?|₹|\$|inr|£|€)\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:rupees|dollars|\/-)/gi)];
+        const plain = money.length ? money : [...q.matchAll(/\b(\d{3,}(?:\.\d+)?)\b/g)];
+        const amounts = [...new Set(plain.map((m) => Number(m[1] || m[2])))];
+        if (amounts.length !== 1) return null;
+        const x = amounts[0];
+        const unit = (/₹|\brs\b|rupee|inr/i.exec(q) && '₹') || (/\$|dollar/i.exec(q) && '$') || (/£/.exec(q) && '£') || (/€/.exec(q) && '€') || '';
+        const cash = (v) => `${v < 0 ? '−' : '+'}${unit}${Math.abs(v).toLocaleString('en-IN')}`;
+        const item = (/\b(office equipment|equipment|furniture|machinery|machine|building|land|vehicle|computers?|goods|stock|inventory|supplies|stationery|plant)\b/i.exec(q) || ['', 'the asset'])[1].toLowerCase();
+        const Item = item[0].toUpperCase() + item.slice(1);
+        const credit = /\bon credit\b|\bon account\b|pay (?:the supplier |them |it )?(?:later|next (?:month|week)|in \d+ days)|agrees? to pay|to be paid later|credit purchase/i.test(q);
+        const buys = /\b(?:purchas|bought|buy|acquir)\w*/i.test(q);
+        // [what, assets, liabilities, capital, why]
+        let e = null;
+        if (buys && credit) e = [`${Item} bought on credit`, [[Item, x]], [['Creditors (accounts payable)', x]], [], `The business gets ${item} and owes the supplier the same amount.`];
+        else if (buys && /\b(?:cash|paid|pays|cheque|bank)\b/i.test(q)) e = [`${Item} bought for cash`, [[Item, x], ['Cash', -x]], [], [], 'One asset takes the place of another, so the totals do not change.'];
+        else if (/\b(?:start\w*|commenc\w*|invest\w*|introduc\w*|brought in|contribut\w*)\b.*\b(?:business|capital)\b|\bcapital\b.*\b(?:introduc|invest|brought)/i.test(q)) e = ['Capital brought into the business', [['Cash', x]], [], [['Capital', x]], 'The owner puts cash into the business, and the business owes it to the owner as capital.'];
+        else if (/\b(?:borrow\w*|took a loan|takes a loan|loan (?:taken|received|from))\b/i.test(q)) e = ['Loan taken', [['Cash', x]], [['Loan', x]], [], 'Cash comes in and a debt of the same amount is owed.'];
+        else if (/\b(?:paid|pays|pay|repaid|repay\w*|settl\w*)\b.*\b(?:creditors?|suppliers?|loan|accounts payable)\b/i.test(q)) e = ['Creditor paid', [['Cash', -x]], [[/loan/i.test(q) ? 'Loan' : 'Creditors (accounts payable)', -x]], [], 'Cash goes out and the debt falls by the same amount.'];
+        else if (/\b(?:withdr[ae]w\w*|drawings?|personal use)\b/i.test(q)) e = ['Drawings by the owner', [['Cash', -x]], [], [['Capital (drawings)', -x]], 'Cash taken for the owner\'s own use reduces what the business owes the owner.'];
+        else if (/\b(?:received|receives|collected|collects)\b.*\b(?:debtors?|customers? who|accounts receivable)\b/i.test(q)) e = ['Cash received from a debtor', [['Cash', x], ['Debtors (accounts receivable)', -x]], [], [], 'One asset takes the place of another, so the totals do not change.'];
+        else if (/\b(?:paid|pays|pay)\b.*\b(?:rent|salar(?:y|ies)|wages|electricity|expenses?|insurance|advertis\w*|interest)\b/i.test(q)) e = ['An expense paid', [['Cash', -x]], [], [['Capital (expense lowers profit)', -x]], 'An expense lowers profit, and profit belongs to the owner, so capital falls with cash.'];
+        else if (/\b(?:received|receives|earned|earns)\b.*\b(?:commission|interest|rent|fees?|income|dividend)\b/i.test(q)) e = ['An income received', [['Cash', x]], [], [['Capital (income adds to profit)', x]], 'An income adds to profit, which belongs to the owner, so capital rises with cash.'];
+        if (!e) return null;
+        const [what, assets, liabilities, capital, why] = e;
+        const total = (list) => list.reduce((n, [, v]) => n + v, 0);
+        const side = (list) => (list.length ? list.map(([n, v]) => `${n} ${cash(v)}`).join(', ') : 'no change');
+        const [a, l, c] = [total(assets), total(liabilities), total(capital)];
+        const net = (v) => (!v ? '0' : v > 0 ? cash(v).slice(1) : `(${cash(v)})`);
+        const lines = [
+            'Accounting equation: Assets = Liabilities + Capital',
+            `Transaction: ${what}.`,
+            `Assets: ${side(assets)}`,
+            `Liabilities: ${side(liabilities)}`,
+            `Capital: ${side(capital)}`,
+            `${why} The equation stays in balance: ${net(a)} = ${net(l)} + ${net(c)}.`,
+        ];
+        return { name: 'Accounting equation', value: `A${a} L${l} C${c}`, lines };
+    }
+
     const SHORT = /(?:^|[\s(])(?:Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e|c|ca|No|Inc|Ltd|Co|U\.S|U\.K|approx|[A-Z])\.$/;
 
     function sentencesOf(text) {
@@ -2193,7 +2298,7 @@ const Ask = (() => {
         return { asked, parts: got.chosen.length ? [{ head: '', ...got }] : [], size, told, sure: !off && sure(asked, got) };
     }
 
-    return { ITEMS, NATURAL, SIZES, answer, british, teach, partsOf, linkOf, parentsOf, asksOf, clean, leans, coreOf, exam, onTopic, judge, shape, calculate, choose, pickTitles, rank, read, sentencesOf, sure, understand, wish };
+    return { ITEMS, NATURAL, SIZES, answer, british, teach, partsOf, linkOf, parentsOf, asksOf, clean, leans, coreOf, exam, onTopic, judge, shape, calculate, worked, choose, pickTitles, rank, read, sentencesOf, sure, understand, wish };
 })();
 
 (() => {
@@ -2765,6 +2870,15 @@ const Ask = (() => {
             by('ask-note').textContent = 'Type a question first.';
             return;
         }
+        // An elasticity from figures given in words is worked out, with its steps.
+        const steps = given ? null : Ask.worked(question);
+        if (steps) {
+            by('sum').textContent = steps.lines.join('\n');
+            by('sum').style.whiteSpace = 'pre-line';
+            by('sum').hidden = false;
+            return;
+        }
+        by('sum').style.whiteSpace = '';
         const done = given ? null : Ask.calculate(question);
         if (done) {
             by('sum').textContent = `${done.sum} = ${done.value.toLocaleString('en-IN', { maximumFractionDigits: 10 })}`;
